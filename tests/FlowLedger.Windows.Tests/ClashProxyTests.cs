@@ -15,7 +15,7 @@ public sealed class ClashProxyTests
         {"downloadTotal":9007199254740993,"uploadTotal":10,"connections":[{
           "id":"00000000-0000-0000-0000-000000000001","start":"2026-01-01T00:00:00Z","download":100,"upload":20,
           "metadata":{"network":"tcp","type":"HTTP","sourceIP":"127.0.0.1","sourcePort":"50000",
-            "destinationIP":"192.0.2.1","destinationPort":"443","process":"untrusted-name"},
+            "destinationIP":"192.0.2.1","destinationPort":"443","host":"store.example.com","sniffHost":"sniff.example.net","process":"untrusted-name"},
           "chains":["synthetic-node","synthetic-group","synthetic-chain"]}]}
         """;
 
@@ -30,6 +30,19 @@ public sealed class ClashProxyTests
             Assert.AreEqual(ProxyIngress.ExplicitProxy, parsed.Connections.Single().Ingress);
             Assert.AreEqual(ProxyRoute.CoreProxy, parsed.Connections.Single().Route);
         }
+    }
+
+    [TestMethod]
+    public void HostPrefersExplicitHostOverSniffAndRejectsControlCharacters()
+    {
+        var parsed = ClashApiParser.Parse(Encoding.UTF8.GetBytes(Fixture));
+        Assert.AreEqual("store.example.com", parsed.Connections.Single().Host);
+        var sniffOnly = ClashApiParser.Parse(Encoding.UTF8.GetBytes(Fixture.Replace("\"host\":\"store.example.com\",", "", StringComparison.Ordinal)));
+        Assert.AreEqual("sniff.example.net", sniffOnly.Connections.Single().Host);
+        var control = ClashApiParser.Parse(Encoding.UTF8.GetBytes(Fixture.Replace("store.example.com", "bad\\u0007host", StringComparison.Ordinal)));
+        Assert.IsEmpty(control.Connections.Single().Host);
+        var missing = ClashApiParser.Parse(Encoding.UTF8.GetBytes(Fixture.Replace("\"host\":\"store.example.com\",\"sniffHost\":\"sniff.example.net\",", "", StringComparison.Ordinal)));
+        Assert.IsEmpty(missing.Connections.Single().Host);
     }
 
     [TestMethod]
