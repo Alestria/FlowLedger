@@ -53,6 +53,7 @@ function renderMetrics(d) {
   $("speed-down").textContent = fmtSpeed(d.speedDown);
   $("speed-up").textContent = fmtSpeed(d.speedUp);
   $("active-count").textContent = d.active ?? "—";
+  $("conn-results").textContent = `${d.connsMatched ?? 0} / ${d.connsBlocked ?? 0} / ${d.connsFailed ?? 0}`;
   $("session-total").textContent = fmtBytes((d.sessionDown || 0) + (d.sessionUp || 0));
 }
 

@@ -42,10 +42,13 @@ if (appSource is { } applicationSource && applicationSource.Read().State == Appl
 
 var recorder = new HistoryRecorder(new SqliteHistoryStore(SqliteHistoryStore.DefaultPath));
 var eventStore = new ConnectionEventStore(ConnectionEventStore.DefaultPath);
+var logMonitor = new MihomoLogMonitor();
+logMonitor.Restart(controller, secret);
 var previousAppTotals = new Dictionary<string, ulong>();
 
 var connectionTotals = new Dictionary<Guid, (DateTimeOffset Started, ulong Down, ulong Up)>();
 var eventRecorded = new Dictionary<Guid, (ulong Down, ulong Up, string Host, string App, string Route, string Rule)>();
+var seenConnectionIds = new HashSet<Guid>();
 var hostTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var routeTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var ruleTotals = new Dictionary<string, (string Rule, string Payload, ulong Down, ulong Up, uint Count)>();
@@ -67,6 +70,7 @@ void ResetSession()
 {
     connectionTotals.Clear();
     eventRecorded.Clear();
+    seenConnectionIds.Clear();
     hostTotals.Clear();
     routeTotals.Clear();
     sessionDown = sessionUp = 0;
@@ -85,7 +89,8 @@ async Task PollOnceAsync()
     {
         latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, 0, 0, sessionDown, sessionUp, speedDown, speedUp,
             speedSamples.ToArray(), [], [], [], captureState,
-            appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(), 0, []);
+            appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(), 0, [],
+            logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed);
         return;
     }
 
@@ -115,6 +120,9 @@ async Task PollOnceAsync()
         connectionTotals[connection.Id] = (connection.Started, connection.Total.ReceivedBytes, connection.Total.SentBytes);
         downDeltaSum += downDelta;
         upDeltaSum += upDelta;
+        // 次数语义 = 新建连接（mihomo 接受并发起转发的连接），不是字节增量事件。
+        var isNewConnection = seenConnectionIds.Add(connection.Id);
+        var connectionCount = isNewConnection ? 1u : 0u;
         if (downDelta == 0 && upDelta == 0 && previous.Started == default) { continue; }
 
         var host = !string.IsNullOrEmpty(connection.Host) ? connection.Host
@@ -128,12 +136,12 @@ async Task PollOnceAsync()
         var rawApp = connection.Owner?.Name ?? "unknown";
         var ruleLabel = string.IsNullOrEmpty(connection.Rule) ? route : $"{connection.Rule} · {connection.RulePayload}";
         var hostEntry = hostDeltas.GetValueOrDefault(host);
-        hostDeltas[host] = (hostEntry.Down + downDelta, hostEntry.Up + upDelta, hostEntry.Count + 1);
+        hostDeltas[host] = (hostEntry.Down + downDelta, hostEntry.Up + upDelta, hostEntry.Count + connectionCount);
         var routeEntry = routeDeltas.GetValueOrDefault(route);
-        routeDeltas[route] = (routeEntry.Down + downDelta, routeEntry.Up + upDelta, routeEntry.Count + 1);
+        routeDeltas[route] = (routeEntry.Down + downDelta, routeEntry.Up + upDelta, routeEntry.Count + connectionCount);
         var ruleKey = string.IsNullOrEmpty(connection.Rule) ? route : $"{connection.Rule} · {connection.RulePayload}";
         var ruleEntry = ruleDeltas.GetValueOrDefault(ruleKey);
-        ruleDeltas[ruleKey] = (ruleEntry.Down + downDelta, ruleEntry.Up + upDelta, ruleEntry.Count + 1);
+        ruleDeltas[ruleKey] = (ruleEntry.Down + downDelta, ruleEntry.Up + upDelta, ruleEntry.Count + connectionCount);
         if (downDelta > 0 || upDelta > 0)
         {
             events.Add(new ConnectionEvent(DateTimeOffset.Now, host, rawApp, route, ruleLabel, downDelta, upDelta));
@@ -254,7 +262,8 @@ async Task PollOnceAsync()
         appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(),
         observation.Connections.Count,
         ruleTotals.Values.OrderByDescending(item => item.Down + item.Up).Take(12)
-            .Select(item => new RuleStat($"{item.Rule} · {item.Payload}", item.Down, item.Up, item.Count)).ToArray());
+            .Select(item => new RuleStat($"{item.Rule} · {item.Payload}", item.Down, item.Up, item.Count)).ToArray(),
+        logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed);
 }
 
 async Task<ProxyReadout> ReadProxyAsync()
@@ -358,6 +367,7 @@ app.MapPost("/api/config", async (HttpContext context) =>
     {
         if (proxySource is not null) { await proxySource.DisposeAsync(); proxySource = null; }
         controller = newController; secret = newSecret; proxyPort = newPort;
+        logMonitor.Restart(controller, secret);
         ResetSession();
     }
     finally { gate.Release(); }
@@ -440,7 +450,8 @@ app.Run();
 record ConnectionRow(Guid Id, string Host, string App, string Network, string Route, ulong Down, ulong Up, DateTimeOffset Started, string Rule);
 record LiveStats(string State, string Version, int ErrorCode, ulong Down, ulong Up, ulong SessionDown, ulong SessionUp, double SpeedDown, double SpeedUp,
     double[] SpeedSamples, HostStat[] Hosts, RouteStat[] Routes, ConnectionRow[] Connections,
-    string CaptureState, AppStat[] Apps, int Active, RuleStat[] Rules);
+    string CaptureState, AppStat[] Apps, int Active, RuleStat[] Rules,
+    ulong ConnsMatched, ulong ConnsBlocked, ulong ConnsFailed);
 record HostStat(string Host, ulong Down, ulong Up, uint Count);
 record RouteStat(string Route, ulong Down, ulong Up, uint Count);
 record AppStat(string App, ulong Bytes);
