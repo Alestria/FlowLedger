@@ -458,7 +458,7 @@ app.MapGet("/api/drill/domain", async (string name) =>
     return Results.Json(new { name, count, down, up, apps, recent }, jsonOptions);
 });
 
-app.MapGet("/api/overview", async (int minutes) =>
+app.MapGet("/api/overview", async (int minutes, int bucket = 0) =>
 {
     var todayStart = DateTimeOffset.Now.Date;
     var sinceForRange = minutes switch
@@ -468,7 +468,7 @@ app.MapGet("/api/overview", async (int minutes) =>
         360 => DateTimeOffset.Now.AddHours(-6),
         _ => todayStart,
     };
-    var bucketSeconds = minutes switch
+    var bucketSeconds = bucket is >= 15 and <= 3600 ? bucket : minutes switch
     {
         15 => 60,
         60 => 300,
@@ -511,6 +511,7 @@ app.MapGet("/api/overview", async (int minutes) =>
         domains = domainRank,
         ratio,
         trend,
+        bucketSeconds,
     }, jsonOptions);
 });
 

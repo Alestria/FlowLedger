@@ -62,6 +62,7 @@ function setupCanvas(canvas, height) {
 /* ---------- overview ---------- */
 
 let overviewRange = "today";
+let overviewBucket = 0; // 0 = auto per range
 // Live tail: bytes observed since the last full overview fetch, appended as a
 // moving final bucket so the trend line visibly grows between overview loads.
 const tail = { down: 0, up: 0, minutes: 0 };
@@ -129,7 +130,7 @@ function drawTrendCore(rows, opts) {
   ctx.textAlign = "left";
 }
 
-let lastSpeedDown = 0, lastSpeedUp = 0;
+let lastSpeedDown = 0, lastSpeedUp = 0, lastTailTime = 0;
 
 function drawTrend(d) {
   const rows = (d.trend || []).slice();
@@ -143,9 +144,12 @@ function drawTrend(d) {
 
 function renderTrend(d, live) {
   if (live && lastSpeedDown && lastSpeedUp) {
-    // Accumulate observed bytes into the live tail between overview loads.
-    tail.down += Math.max(0, live.speedDown) * 0.033;
-    tail.up += Math.max(0, live.speedUp) * 0.033;
+    // Accumulate observed bytes into the live tail using real elapsed time.
+    const now = Date.now() / 1000;
+    const elapsed = lastTailTime > 0 ? Math.min(now - lastTailTime, 10) : 2;
+    lastTailTime = now;
+    tail.down += Math.max(0, live.speedDown) * elapsed;
+    tail.up += Math.max(0, live.speedUp) * elapsed;
   }
   lastSpeedDown = live ? live.speedDown : lastSpeedDown;
   lastSpeedUp = live ? live.speedUp : lastSpeedUp;
@@ -213,7 +217,9 @@ const RANGE_MINUTES = { today: 1440, 15: 15, 60: 60, 360: 360 };
 async function loadOverview() {
   try {
     const minutes = RANGE_MINUTES[overviewRange] || 1440;
-    const d = await (await fetch(`/api/overview?minutes=${minutes}`)).json();
+    const params = new URLSearchParams({ minutes });
+    if (overviewBucket > 0) { params.set("bucket", overviewBucket); }
+    const d = await (await fetch(`/api/overview?${params}`)).json();
     lastOverview = d;
     tail.down = 0; tail.up = 0; // fresh full snapshot; tail restarts
     renderOverviewCards(d, lastData);
@@ -221,8 +227,9 @@ async function loadOverview() {
     renderRatio(d);
     renderRank("domain-rank", d.domains, "domain");
     renderRank("app-rank", d.apps, "app");
-    const hints = { today: "今日 · 按小时分桶", 15: "近 15 分钟 · 按分钟分桶", 60: "近 1 小时 · 按 5 分钟分桶", 360: "近 6 小时 · 按 30 分钟分桶" };
-    $("trend-range-hint").textContent = hints[overviewRange] || "今日";
+    const bucketLabel = d.bucketSeconds ? ` · 粒度 ${d.bucketSeconds >= 3600 ? `${d.bucketSeconds / 3600} 小时` : d.bucketSeconds >= 60 ? `${d.bucketSeconds / 60} 分钟` : `${d.bucketSeconds} 秒`}` : "";
+    const hints = { today: "今日", 15: "近 15 分钟", 60: "近 1 小时", 360: "近 6 小时" };
+    $("trend-range-hint").textContent = (hints[overviewRange] || "今日") + bucketLabel;
   } catch {}
 }
 
@@ -423,6 +430,10 @@ async function init() {
   $("refresh-btn").onclick = () => { loadOverview(); refresh(); };
   $("range-select").onchange = () => {
     overviewRange = $("range-select").value;
+    loadOverview();
+  };
+  $("bucket-select").onchange = () => {
+    overviewBucket = Number($("bucket-select").value) || 0;
     loadOverview();
   };
 

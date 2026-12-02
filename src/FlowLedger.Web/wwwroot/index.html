@@ -66,7 +66,15 @@
     <div class="overview-grid">
       <section class="card">
         <div class="card-title">流量趋势 <span class="hint" id="trend-range-hint">今日 · 按小时分桶</span>
-          <span class="live-badges"><span class="badge badge-down" id="live-down">↓ —</span><span class="badge badge-up" id="live-up">↑ —</span></span>
+          <span class="chart-controls">
+            <select class="range-select" id="bucket-select" title="分桶粒度">
+              <option value="0" selected>自动</option>
+              <option value="60">1 分钟</option>
+              <option value="300">5 分钟</option>
+              <option value="3600">1 小时</option>
+            </select>
+            <span class="live-badges"><span class="badge badge-down" id="live-down">↓ —</span><span class="badge badge-up" id="live-up">↑ —</span></span>
+          </span>
         </div>
         <canvas id="trend-chart" height="260"></canvas>
       </section>
