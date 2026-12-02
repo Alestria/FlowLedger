@@ -482,12 +482,30 @@ async function init() {
   refresh();
 }
 
+function renderDirect(d) {
+  const el = $("direct-list");
+  const rows = (d.direct || []).filter((r) => r.bytes > 0);
+  if (!rows.length) { el.innerHTML = '<div class="empty">暂无直连端点 · 经过代理的流量不计入此表（由代理层统计）</div>'; return; }
+  const max = Math.max(...rows.map((r) => r.bytes), 1);
+  el.innerHTML = rows.map((r) => {
+    const pct = Math.max(2, (r.bytes / max) * 100);
+    return `<div class="bar-row">
+      <div class="bar-name" title="${esc(r.app)} → ${esc(r.remote)}">${esc(displayName(r.app))}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:rgba(245,165,36,0.75)"></div></div>
+      <div class="bar-value">${esc(r.remote)}</div>
+      <div class="bar-value num-down">${fmtBytes(r.bytes)}</div>
+      <div class="bar-value"></div>
+    </div>`;
+  }).join("");
+}
+
 async function refresh() {
   try {
     const d = await (await fetch("/api/live")).json();
     lastData = d;
     renderStatus(d);
     renderLive(d);
+    renderDirect(d);
     // The trend tail moves on every live tick so the chart visibly breathes.
     if (lastOverview) { renderTrend(lastOverview, d); }
     renderBars("rule-list", (d.rules || []).map((r) => ({ host: r.label, down: r.down, up: r.up, count: r.count })));

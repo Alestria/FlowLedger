@@ -5,6 +5,7 @@ using FlowLedger.Application.History;
 using FlowLedger.Application.Monitoring;
 using FlowLedger.Application.Proxy;
 using FlowLedger.Domain.Accounting;
+using FlowLedger.Domain.Network;
 using FlowLedger.Domain.Proxy;
 using FlowLedger.Infrastructure.Windows.History;
 using FlowLedger.Infrastructure.Windows.Monitoring;
@@ -121,6 +122,7 @@ var previousAppTotals = new Dictionary<string, ulong>();
 var connectionTotals = new Dictionary<Guid, (DateTimeOffset Started, ulong Down, ulong Up)>();
 var eventRecorded = new Dictionary<Guid, (ulong Down, ulong Up, string Host, string App, string Route, string Rule)>();
 var seenConnectionIds = new HashSet<Guid>();
+var directEndpoints = new Dictionary<string, (string App, string Remote, ulong Total)>();
 var hostTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var routeTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var ruleTotals = new Dictionary<string, (string Rule, string Payload, ulong Down, ulong Up, uint Count)>();
@@ -143,6 +145,7 @@ void ResetSession()
     connectionTotals.Clear();
     eventRecorded.Clear();
     seenConnectionIds.Clear();
+    directEndpoints.Clear();
     hostTotals.Clear();
     routeTotals.Clear();
     sessionDown = sessionUp = 0;
@@ -162,7 +165,7 @@ async Task PollOnceAsync()
         latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, 0, 0, sessionDown, sessionUp, speedDown, speedUp,
             speedSamples.ToArray(), [], [], [], captureState,
             appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(), 0, [],
-            logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed);
+            logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed, []);
         return;
     }
 
@@ -291,7 +294,7 @@ async Task PollOnceAsync()
         // Task-manager style grouping: roll helper children (webviews, browser subprocesses)
         // up to their nearest live ancestor so one application appears as one row.
         var byPid = new Dictionary<int, (string Name, int ParentPid)>();
-        foreach (var process in applicationSnapshot.Ledger.Processes.OrderByDescending(item => item.FirstSeenQpc))
+        foreach (var process in applicationSnapshot.Ledger.Processes)
         {
             byPid.TryAdd(process.ProcessId, (process.Name, process.ParentPid));
         }
@@ -321,6 +324,15 @@ async Task PollOnceAsync()
         }
 
         recorder.AddTotal("applications", HistoryLayer.Application, appCurrent);
+
+        // Windows-global layer: distinct non-loopback endpoints per application (IP only).
+        foreach (var endpoint in (applicationSnapshot.Direct?.Endpoints ?? Array.Empty<DirectEndpoint>()))
+        {
+            var total = endpoint.Traffic.ReceivedBytes + endpoint.Traffic.SentBytes;
+            if (total == 0) { continue; }
+            directEndpoints[$"{endpoint.App}|{endpoint.Remote}"] =
+                (endpoint.App, endpoint.Remote, directEndpoints.GetValueOrDefault($"{endpoint.App}|{endpoint.Remote}").Total + total);
+        }
     }
 
     latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, nowDown, nowUp, sessionDown, sessionUp, speedDown, speedUp,
@@ -335,7 +347,9 @@ async Task PollOnceAsync()
         observation.Connections.Count,
         ruleTotals.Values.OrderByDescending(item => item.Down + item.Up).Take(12)
             .Select(item => new RuleStat($"{item.Rule} · {item.Payload}", item.Down, item.Up, item.Count)).ToArray(),
-        logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed);
+        logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed,
+        directEndpoints.Values.OrderByDescending(item => item.Total).Take(12)
+            .Select(item => new DirectStat(item.App, item.Remote, item.Total)).ToArray());
 }
 
 async Task<ProxyReadout> ReadProxyAsync()
@@ -595,11 +609,12 @@ record ConnectionRow(Guid Id, string Host, string App, string Network, string Ro
 record LiveStats(string State, string Version, int ErrorCode, ulong Down, ulong Up, ulong SessionDown, ulong SessionUp, double SpeedDown, double SpeedUp,
     double[] SpeedSamples, HostStat[] Hosts, RouteStat[] Routes, ConnectionRow[] Connections,
     string CaptureState, AppStat[] Apps, int Active, RuleStat[] Rules,
-    ulong ConnsMatched, ulong ConnsBlocked, ulong ConnsFailed);
+    ulong ConnsMatched, ulong ConnsBlocked, ulong ConnsFailed, DirectStat[] Direct);
 record HostStat(string Host, ulong Down, ulong Up, uint Count);
 record RouteStat(string Route, ulong Down, ulong Up, uint Count);
 record AppStat(string App, ulong Bytes);
 record RuleStat(string Label, ulong Down, ulong Up, uint Count);
+record DirectStat(string App, string Remote, ulong Bytes);
 
 
 

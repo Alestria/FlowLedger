@@ -1,7 +1,9 @@
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using FlowLedger.Application.Monitoring;
 using FlowLedger.Domain.Accounting;
+using FlowLedger.Domain.Network;
 using FlowLedger.Domain.Ssh;
 using Microsoft.Diagnostics.Tracing;
 using Microsoft.Diagnostics.Tracing.Parsers;
@@ -16,6 +18,7 @@ public sealed class WindowsApplicationTrafficSource : IApplicationTrafficSource
     private readonly object lifecycleGate = new();
     private readonly object ledgerGate = new();
     private readonly ApplicationTrafficLedger ledger = new();
+    private readonly DirectConnectionLedger? direct;
     private readonly SshUsageLedger? ssh;
     private long sshIdentityRevision;
     private readonly Guid epoch = Guid.NewGuid();
@@ -33,9 +36,12 @@ public sealed class WindowsApplicationTrafficSource : IApplicationTrafficSource
 
     public WindowsApplicationTrafficSource(IReadOnlyList<SshServerRule> rules) : this(Guid.NewGuid(), new SshUsageLedger(rules)) { }
 
-    internal WindowsApplicationTrafficSource(Guid captureEpoch, SshUsageLedger? ssh = null)
+    internal WindowsApplicationTrafficSource(Guid captureEpoch, SshUsageLedger? ssh = null) : this(captureEpoch, ssh, new DirectConnectionLedger()) { }
+
+    internal WindowsApplicationTrafficSource(Guid captureEpoch, SshUsageLedger? ssh, DirectConnectionLedger? direct)
     {
         this.ssh = ssh;
+        this.direct = direct;
         epoch = captureEpoch;
         if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
         {
@@ -136,7 +142,7 @@ public sealed class WindowsApplicationTrafficSource : IApplicationTrafficSource
             lock (ledgerGate)
             {
                 SyncSshIdentity();
-                return new(epoch, state, ledger.Snapshot(), lossCounterAvailable, errorCode, recovery, ssh?.Snapshot());
+                return new(epoch, state, ledger.Snapshot(), lossCounterAvailable, errorCode, recovery, ssh?.Snapshot(), direct?.Snapshot());
             }
         }
     }
@@ -252,6 +258,17 @@ public sealed class WindowsApplicationTrafficSource : IApplicationTrafficSource
 
         // No retransmit/copy/connect handlers: only one send/receive family for each transport.
         ledger.Observe(pid, Qpc(data), transport, received, size);
+        var process = ledger.ResolveProcess(pid, Qpc(data));
+        if (direct is not null && EtwNetworkDecoder.TryReadFlow(data.Version, data.DataStart, data.EventDataLength,
+            transport == NetworkTransport.Tcp6 || transport == NetworkTransport.Udp6, out var flowValue))
+        {
+            // Windows-global layer: every non-loopback endpoint an application talks to.
+            if (flowValue is { } f && !IsLoopback(f.RemoteAddress))
+            {
+                direct.Observe(process?.Name ?? "unknown", $"{f.RemoteAddress}:{f.RemotePort}", DirectPath.Unknown,
+                    new TrafficVolume(received ? size : 0, received ? 0 : size));
+            }
+        }
         if (ssh is not null && transport is NetworkTransport.Tcp4 or NetworkTransport.Tcp6)
         {
             if (EtwNetworkDecoder.TryReadFlow(data.Version, data.DataStart, data.EventDataLength,
@@ -290,6 +307,9 @@ public sealed class WindowsApplicationTrafficSource : IApplicationTrafficSource
             }
         }
     }
+
+    private static bool IsLoopback(string address) =>
+        IPAddress.TryParse(address, out var parsed) && (IPAddress.IsLoopback(parsed) || parsed.Equals(IPAddress.Any) || parsed.Equals(IPAddress.IPv6Any));
 
     private void SyncSshIdentity()
     {
