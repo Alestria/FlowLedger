@@ -5,7 +5,8 @@ function fmtBytes(n) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let v = Number(n), i = 0;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  return (i === 0 ? v : v.toFixed(v >= 100 ? 0 : 1)) + " " + units[i];
+  const text = i === 0 ? Math.round(v).toString() : v.toFixed(i >= 3 ? 2 : 1);
+  return text + " " + units[i];
 }
 
 function fmtSpeed(bytesPerSec) {
@@ -42,16 +43,25 @@ function renderMetrics(d) {
   $("session-total").textContent = fmtBytes((d.sessionDown || 0) + (d.sessionUp || 0));
 }
 
-function renderBars(containerId, rows, valueFn) {
+function renderBars(containerId, rows) {
   const el = $(containerId);
   if (!rows || !rows.length) { el.innerHTML = '<div class="empty">等待数据…</div>'; return; }
-  const max = Math.max(...rows.map(valueFn), 1);
+  const max = Math.max(...rows.map((r) => r.down + r.up), 1);
   el.innerHTML = rows.map((r) => {
-    const pct = Math.max(2, (valueFn(r) / max) * 100);
+    const total = r.down + r.up;
+    const pct = Math.max(2, (total / max) * 100);
+    const downShare = total > 0 ? (r.down / total) * 100 : 0;
     return `<div class="bar-row">
       <div class="bar-name" title="${esc(r.host || r.route || r.app)}">${esc(r.host || r.route || r.app)}</div>
-      <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
-      <div class="bar-value">${fmtBytes(valueFn(r))}</div>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${pct}%">
+          <div class="bar-down" style="width:${downShare}%"></div>
+          <div class="bar-up"></div>
+        </div>
+      </div>
+      <div class="bar-value num-down">${fmtBytes(r.down)}</div>
+      <div class="bar-value num-up">${fmtBytes(r.up)}</div>
+      <div class="bar-value">${r.count != null ? r.count + " 次" : ""}</div>
     </div>`;
   }).join("");
 }
@@ -164,11 +174,20 @@ function renderHistoryTop(report) {
   if (!rows.length) { el.innerHTML = '<div class="empty">暂无历史数据（持续运行即自动累积）</div>'; return; }
   const max = Math.max(...rows.map((r) => r.down + r.up), 1);
   el.innerHTML = rows.map((r) => {
-    const pct = Math.max(2, ((r.down + r.up) / max) * 100);
+    const total = r.down + r.up;
+    const pct = Math.max(2, (total / max) * 100);
+    const downShare = total > 0 ? (r.down / total) * 100 : 0;
     return `<div class="bar-row">
       <div class="bar-name" title="${esc(r.label)}">${esc(r.label)}</div>
-      <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
-      <div class="bar-value">${fmtBytes(r.down + r.up)}</div>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${pct}%">
+          <div class="bar-down" style="width:${downShare}%"></div>
+          <div class="bar-up"></div>
+        </div>
+      </div>
+      <div class="bar-value num-down">${fmtBytes(r.down)}</div>
+      <div class="bar-value num-up">${fmtBytes(r.up)}</div>
+      <div class="bar-value"></div>
     </div>`;
   }).join("");
 }
@@ -213,9 +232,9 @@ async function refresh() {
     lastData = d;
     renderStatus(d);
     renderMetrics(d);
-    renderBars("host-list", d.hosts, (r) => (r.down || 0) + (r.up || 0));
-    renderBars("route-list", d.routes, (r) => (r.down || 0) + (r.up || 0));
-    renderBars("app-list", d.apps, (r) => r.bytes || 0);
+    renderBars("host-list", d.hosts);
+    renderBars("route-list", d.routes);
+    renderBars("app-list", (d.apps || []).map((a) => ({ host: a.app, down: a.bytes, up: 0 })));
     renderConnections(d);
     drawChart(d);
   } catch (e) {
