@@ -20,6 +20,11 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.WebHost.UseUrls("http://127.0.0.1:8940");
 var app = builder.Build();
+app.Use((context, next) =>
+{
+    context.Response.Headers["Cache-Control"] = "no-store";
+    return next();
+});
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -44,22 +49,23 @@ var routeTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var appTotals = new Dictionary<string, ulong>();
 ulong sessionDown = 0;
 ulong sessionUp = 0;
-ulong lastDown = 0;
-ulong lastUp = 0;
 long lastSampleTicks = 0;
 string proxyVersion = "";
 var speedSamples = new Queue<double>();
+double speedDown = 0;
+double speedUp = 0;
 LiveStats? latest = null;
 string proxyState = "Unavailable";
 int proxyErrorCode;
 string captureState = "Unavailable";
+int pollCount = 0;
 
 void ResetSession()
 {
     connectionTotals.Clear();
     hostTotals.Clear();
     routeTotals.Clear();
-    sessionDown = sessionUp = lastDown = lastUp = 0;
+    sessionDown = sessionUp = 0;
     lastSampleTicks = 0;
     speedSamples.Clear();
     latest = null;
@@ -73,7 +79,7 @@ async Task PollOnceAsync()
     proxyErrorCode = readout.ErrorCode;
     if (readout.State != ProxyReadState.Available || readout.Observation is not { } observation)
     {
-        latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, 0, 0, sessionDown, sessionUp,
+        latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, 0, 0, sessionDown, sessionUp, speedDown, speedUp,
             speedSamples.ToArray(), [], [], [], captureState,
             appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(), 0);
         return;
@@ -88,6 +94,8 @@ async Task PollOnceAsync()
     var seconds = lastSampleTicks == 0 ? 0 : (nowTicks - lastSampleTicks) / (double)Stopwatch.Frequency;
     ulong nowDown = 0;
     ulong nowUp = 0;
+    ulong downDeltaSum = 0;
+    ulong upDeltaSum = 0;
     var hostDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
     var routeDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
     var rows = new List<ConnectionRow>();
@@ -99,6 +107,8 @@ async Task PollOnceAsync()
         var downDelta = connection.Total.ReceivedBytes >= previous.Down ? connection.Total.ReceivedBytes - previous.Down : 0;
         var upDelta = connection.Total.SentBytes >= previous.Up ? connection.Total.SentBytes - previous.Up : 0;
         connectionTotals[connection.Id] = (connection.Started, connection.Total.ReceivedBytes, connection.Total.SentBytes);
+        downDeltaSum += downDelta;
+        upDeltaSum += upDelta;
         if (downDelta == 0 && upDelta == 0 && previous.Started == default) { continue; }
 
         var host = string.IsNullOrEmpty(connection.Host) ? "ip:" + connection.Id.ToString("N")[..6] : connection.Host;
@@ -120,17 +130,20 @@ async Task PollOnceAsync()
     var liveIds = observation.Connections.Select(item => item.Id).ToHashSet();
     foreach (var stale in connectionTotals.Keys.Where(id => !liveIds.Contains(id)).ToList()) { connectionTotals.Remove(stale); }
 
-    if (seconds > 0.2 && nowDown >= lastDown && nowUp >= lastUp)
+    if (seconds > 0.2)
     {
-        speedSamples.Enqueue((nowDown - lastDown + nowUp - lastUp) / seconds);
+        // Per-connection deltas are monotonic even when connections close, unlike the
+        // live-connections sum which drops when a socket disappears.
+        speedDown = downDeltaSum / seconds;
+        speedUp = upDeltaSum / seconds;
+        speedSamples.Enqueue(speedDown + speedUp);
         while (speedSamples.Count > 90) { speedSamples.Dequeue(); }
-        sessionDown += nowDown - lastDown;
-        sessionUp += nowUp - lastUp;
-        lastDown = nowDown;
-        lastUp = nowUp;
+        sessionDown += downDeltaSum;
+        sessionUp += upDeltaSum;
     }
 
     lastSampleTicks = nowTicks;
+    pollCount++;
 
     foreach (var (host, delta) in hostDeltas)
     {
@@ -163,7 +176,7 @@ async Task PollOnceAsync()
         recorder.AddTotal("applications", HistoryLayer.Application, appCurrent);
     }
 
-    latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, nowDown, nowUp, sessionDown, sessionUp,
+    latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, nowDown, nowUp, sessionDown, sessionUp, speedDown, speedUp,
         speedSamples.ToArray(),
         hostTotals.OrderByDescending(item => item.Value.Down + item.Value.Up).Take(12)
             .Select(item => new HostStat(item.Key, item.Value.Down, item.Value.Up, item.Value.Count)).ToArray(),
@@ -334,11 +347,12 @@ app.MapGet("/api/history/report", (string stream, int days) =>
 app.Run();
 
 record ConnectionRow(Guid Id, string Host, string App, string Network, string Route, ulong Down, ulong Up, DateTimeOffset Started);
-record LiveStats(string State, string Version, int ErrorCode, ulong Down, ulong Up, ulong SessionDown, ulong SessionUp,
+record LiveStats(string State, string Version, int ErrorCode, ulong Down, ulong Up, ulong SessionDown, ulong SessionUp, double SpeedDown, double SpeedUp,
     double[] SpeedSamples, HostStat[] Hosts, RouteStat[] Routes, ConnectionRow[] Connections,
     string CaptureState, AppStat[] Apps, int Active);
 record HostStat(string Host, ulong Down, ulong Up, uint Count);
 record RouteStat(string Route, ulong Down, ulong Up, uint Count);
 record AppStat(string App, ulong Bytes);
+
 
 

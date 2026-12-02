@@ -36,21 +36,10 @@ function renderStatus(d) {
 }
 
 function renderMetrics(d) {
-  $("speed-down").textContent = fmtSpeed(d.down && d.sessionDown != null ? null : null);
-  // server sends instantaneous totals; speeds derived from deltas client-side
-  $("speed-down").textContent = fmtSpeed(speedFromSamples(d, 0));
-  $("speed-up").textContent = fmtSpeed(speedFromSamples(d, 1));
+  $("speed-down").textContent = fmtSpeed(d.speedDown);
+  $("speed-up").textContent = fmtSpeed(d.speedUp);
   $("active-count").textContent = d.active ?? "—";
   $("session-total").textContent = fmtBytes((d.sessionDown || 0) + (d.sessionUp || 0));
-}
-
-// approximate split of last sample into down/up by ratio of current totals
-function speedFromSamples(d, which) {
-  const samples = d.speedSamples || [];
-  if (!samples.length) return null;
-  const last = samples[samples.length - 1];
-  if (which === 0) return last * 0.6;
-  return last * 0.4;
 }
 
 function renderBars(containerId, rows, valueFn) {
