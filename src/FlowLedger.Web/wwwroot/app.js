@@ -62,7 +62,9 @@ function setupCanvas(canvas, height) {
 /* ---------- overview ---------- */
 
 let overviewRange = "today";
-const liveSeries = [];
+// Live tail: bytes observed since the last full overview fetch, appended as a
+// moving final bucket so the trend line visibly grows between overview loads.
+const tail = { down: 0, up: 0, minutes: 0 };
 
 function renderOverviewCards(d, live) {
   $("today-conns").textContent = d.today.conns ?? "—";
@@ -73,11 +75,11 @@ function renderOverviewCards(d, live) {
   $("conn-results").textContent = `${live?.connsMatched ?? 0} / ${live?.connsBlocked ?? 0} / ${live?.connsFailed ?? 0}`;
 }
 
-function renderTrend(d) {
+function drawTrendCore(rows, opts) {
   const canvas = $("trend-chart");
-  const { ctx, w, h } = setupCanvas(canvas, 260);
-  const rows = d.trend || [];
-  const padL = 56, padR = 14, padT = 14, padB = 26;
+  if (!canvas) return;
+  const { ctx, w, h } = setupCanvas(canvas, opts.height || 260);
+  const padL = 54, padR = 14, padT = 14, padB = 26;
   const plotW = w - padL - padR, plotH = h - padT - padB;
   if (!rows.length) {
     ctx.fillStyle = "#8b93a7"; ctx.font = "12px Segoe UI";
@@ -87,7 +89,7 @@ function renderTrend(d) {
 
   const maxV = Math.max(...rows.map((r) => r.down + r.up), 1);
   ctx.strokeStyle = "rgba(255,255,255,0.05)"; ctx.lineWidth = 1;
-  ctx.fillStyle = "#8b93a7"; ctx.font = "10px Segoe UI";
+  ctx.fillStyle = "#7e879e"; ctx.font = "10px Segoe UI"; ctx.textAlign = "left";
   for (let i = 0; i <= 4; i++) {
     const y = padT + (plotH / 4) * i;
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
@@ -119,12 +121,35 @@ function renderTrend(d) {
     ctx.fillStyle = grad; ctx.fill();
   }
 
-  ctx.fillStyle = "#8b93a7"; ctx.textAlign = "center";
-  const labelEvery = Math.ceil(rows.length / 6);
+  ctx.fillStyle = "#7e879e"; ctx.textAlign = "center";
+  const labelEvery = Math.min(6, Math.max(1, rows.length));
   rows.forEach((r, i) => {
     if (i % labelEvery === 0 || i === rows.length - 1) { ctx.fillText(r.label, x(i), h - 8); }
   });
   ctx.textAlign = "left";
+}
+
+let lastSpeedDown = 0, lastSpeedUp = 0;
+
+function drawTrend(d) {
+  const rows = (d.trend || []).slice();
+  if (tail.down + tail.up > 0 && rows.length > 0) {
+    rows[rows.length - 1] = { label: "现在", down: rows[rows.length - 1].down + tail.down, up: rows[rows.length - 1].up + tail.up };
+  } else if (tail.down + tail.up > 0) {
+    rows.push({ label: "现在", down: tail.down, up: tail.up });
+  }
+  drawTrendCore(rows, { height: 260 });
+}
+
+function renderTrend(d, live) {
+  if (live && lastSpeedDown && lastSpeedUp) {
+    // Accumulate observed bytes into the live tail between overview loads.
+    tail.down += Math.max(0, live.speedDown) * 0.033;
+    tail.up += Math.max(0, live.speedUp) * 0.033;
+  }
+  lastSpeedDown = live ? live.speedDown : lastSpeedDown;
+  lastSpeedUp = live ? live.speedUp : lastSpeedUp;
+  drawTrend(d);
 }
 
 function renderRatio(d) {
@@ -189,8 +214,10 @@ async function loadOverview() {
   try {
     const minutes = RANGE_MINUTES[overviewRange] || 1440;
     const d = await (await fetch(`/api/overview?minutes=${minutes}`)).json();
+    lastOverview = d;
+    tail.down = 0; tail.up = 0; // fresh full snapshot; tail restarts
     renderOverviewCards(d, lastData);
-    renderTrend(d);
+    renderTrend(d, lastData);
     renderRatio(d);
     renderRank("domain-rank", d.domains, "domain");
     renderRank("app-rank", d.apps, "app");
@@ -202,6 +229,8 @@ async function loadOverview() {
 /* ---------- live ---------- */
 
 let lastData = null;
+let lastOverview = null;
+let lastHistory = null;
 
 function renderStatus(d) {
   const chip = $("state-chip").querySelector(".dot");
@@ -277,9 +306,10 @@ let historyStream = "proxy-hosts";
 
 async function loadHistory() {
   try {
-    const r = await (await fetch(`/api/history/report?stream=${encodeURIComponent(historyStream)}&days=7`)).json();
-    drawHistoryChart(r);
-    renderHistoryTop(r);
+    const report = await (await fetch(`/api/history/report?stream=${encodeURIComponent(historyStream)}&days=7`)).json();
+    lastHistory = report;
+    drawHistoryChart(report);
+    renderHistoryTop(report);
   } catch {}
 }
 
@@ -396,6 +426,16 @@ async function init() {
     loadOverview();
   };
 
+  // Resize: re-render all canvases without touching live counters.
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (lastOverview) { drawTrend(lastOverview); drawRatio(lastOverview); }
+      if (lastHistory) { drawHistoryChart(lastHistory); }
+    }, 180);
+  });
+
   document.querySelectorAll("#history-tabs .tab").forEach((btn) => {
     btn.onclick = () => {
       document.querySelectorAll("#history-tabs .tab").forEach((b) => b.classList.remove("active"));
@@ -419,6 +459,8 @@ async function refresh() {
     lastData = d;
     renderStatus(d);
     renderLive(d);
+    // The trend tail moves on every live tick so the chart visibly breathes.
+    if (lastOverview) { renderTrend(lastOverview, d); }
     renderBars("rule-list", (d.rules || []).map((r) => ({ host: r.label, down: r.down, up: r.up, count: r.count })));
     renderBars("route-list", d.routes);
     renderBars("app-list", (d.apps || []).map((a) => ({ host: displayName(a.app), down: a.bytes, up: 0 })));
