@@ -349,8 +349,8 @@ function drawHistoryChart(report) {
 
 function renderHistoryTop(report) {
   const el = $("history-top");
-  const rows = report.top || [];
-  if (!rows.length) { el.innerHTML = '<div class="empty">暂无历史数据（持续运行即自动累积）</div>'; return; }
+  const rows = (report.top || []).filter((r) => r.label);
+  if (!rows.length) { el.innerHTML = '<div class="empty">历史数据从仪表盘运行开始累积 · 关掉再开也不会丢</div>'; return; }
   const max = Math.max(...rows.map((r) => r.down + r.up), 1);
   el.innerHTML = rows.map((r) => {
     const total = r.down + r.up;
@@ -366,7 +366,7 @@ function renderHistoryTop(report) {
       </div>
       <div class="bar-value num-down">${fmtBytes(r.down)}</div>
       <div class="bar-value num-up">${fmtBytes(r.up)}</div>
-      <div class="bar-value"></div>
+      <div class="bar-value">${fmtBytes(total)}</div>
     </div>`;
   }).join("");
 }

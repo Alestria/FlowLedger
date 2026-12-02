@@ -97,11 +97,14 @@ main { padding: 16px 40px 30px; display: flex; flex-direction: column; gap: 16px
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
 .ratio-legend { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-top: 6px; }
+canvas { width: 100%; display: block; }
 .legend-item { color: var(--muted); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
 .legend-dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
 
 .speed-inline { display: flex; gap: 10px; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; align-items: baseline; }
 .speed-sep { color: var(--muted-2); font-weight: 400; }
+
+.history-sub { color: var(--muted); font-size: 11.5px; margin-bottom: 10px; }
 
 /* ---------- metric cards ---------- */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
