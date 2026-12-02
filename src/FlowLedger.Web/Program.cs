@@ -108,9 +108,19 @@ catch { /* malformed local file falls back to defaults; the UI can still correct
 
 ClashProxySource? proxySource = null;
 IApplicationTrafficSource? appSource = OperatingSystem.IsWindows() ? new WindowsApplicationTrafficSource() : null;
+DnsResolutionCache? dnsCache = null;
 if (appSource is { } applicationSource && applicationSource.Read().State == ApplicationCaptureState.Running)
 {
     Console.WriteLine("ETW application capture running.");
+    try
+    {
+        var dnsMonitor = new DnsClientMonitor(Guid.NewGuid());
+        dnsCache = new DnsResolutionCache();
+        dnsMonitor.OnObserved += (domain, address) => dnsCache.Observe(domain, address, System.Diagnostics.Stopwatch.GetTimestamp());
+        dnsMonitor.Start();
+        Console.WriteLine("DNS observation running.");
+    }
+    catch { /* DNS layer is optional; direct endpoints stay IP-labelled */ }
 }
 
 var recorder = new HistoryRecorder(new SqliteHistoryStore(SqliteHistoryStore.DefaultPath));
@@ -325,13 +335,20 @@ async Task PollOnceAsync()
 
         recorder.AddTotal("applications", HistoryLayer.Application, appCurrent);
 
-        // Windows-global layer: distinct non-loopback endpoints per application (IP only).
+        // Windows-global layer: distinct non-loopback endpoints per application.
         foreach (var endpoint in (applicationSnapshot.Direct?.Endpoints ?? Array.Empty<DirectEndpoint>()))
         {
             var total = endpoint.Traffic.ReceivedBytes + endpoint.Traffic.SentBytes;
             if (total == 0) { continue; }
-            directEndpoints[$"{endpoint.App}|{endpoint.Remote}"] =
-                (endpoint.App, endpoint.Remote, directEndpoints.GetValueOrDefault($"{endpoint.App}|{endpoint.Remote}").Total + total);
+            var remote = endpoint.Remote;
+            var colon = remote.LastIndexOf(':');
+            var address = colon > 0 ? remote[..colon] : remote;
+            var port = colon > 0 ? remote[(colon + 1)..] : "";
+            // Attach domain only from DNS evidence with a live TTL; otherwise keep the IP.
+            var domain = dnsCache?.Resolve(address) ?? "";
+            var display = domain.Length > 0 ? $"{domain}:{port}" : remote;
+            directEndpoints[$"{endpoint.App}|{display}"] =
+                (endpoint.App, display, directEndpoints.GetValueOrDefault($"{endpoint.App}|{display}").Total + total);
         }
     }
 
@@ -396,6 +413,12 @@ _ = Task.Run(async () =>
 var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
 app.MapGet("/api/live", () => Results.Json(latest, jsonOptions));
+
+app.MapGet("/api/dns", () => Results.Json(new
+{
+    cacheEntries = dnsCache?.Count ?? 0,
+    dnsMonitorRunning = dnsCache is not null,
+}, jsonOptions));
 
 app.MapGet("/api/diag", () =>
 {
