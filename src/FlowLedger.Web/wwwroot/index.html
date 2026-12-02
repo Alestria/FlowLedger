@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FlowLedger · 流量簿</title>
+  <title>FlowLedger · 流量总览</title>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -12,62 +12,98 @@
     <div class="brand">
       <div class="logo">◈</div>
       <div>
-        <h1>流量簿 <span class="accent">FlowLedger</span></h1>
-        <p class="subtitle">本地流量仪表盘 · Clash Verge Rev</p>
+        <h1>流量总览 <span class="accent">FlowLedger</span></h1>
+        <p class="subtitle">本地网络流量监控与分析</p>
       </div>
     </div>
     <div class="header-right">
       <div class="status-chip" id="state-chip"><span class="dot"></span><span id="state-text">连接中…</span></div>
-      <button class="ghost-btn" id="settings-btn" title="设置">⚙ 设置</button>
+      <button class="ghost-btn" id="refresh-btn" title="刷新">⟳ 刷新</button>
+      <select class="range-select" id="range-select">
+        <option value="today" selected>今日</option>
+        <option value="15">最近 15 分钟</option>
+        <option value="60">最近 1 小时</option>
+        <option value="360">最近 6 小时</option>
+      </select>
+      <button class="ghost-btn" id="settings-btn" title="设置">⚙</button>
     </div>
   </header>
 
   <main>
-    <section class="cards">
+    <section class="cards" id="metric-cards">
       <div class="card metric">
-        <div class="metric-label">下载速度</div>
-        <div class="metric-value" id="speed-down">—</div>
-        <div class="metric-unit">RX · 实时</div>
+        <div class="metric-head"><span class="metric-label">今日连接</span><span class="metric-icon" data-icon="flow"></span></div>
+        <div class="metric-value" id="today-conns">—</div>
+        <div class="metric-unit">自本地时间零点起</div>
       </div>
       <div class="card metric">
-        <div class="metric-label">上传速度</div>
-        <div class="metric-value" id="speed-up">—</div>
-        <div class="metric-unit">TX · 实时</div>
+        <div class="metric-head"><span class="metric-label">今日流量</span><span class="metric-icon" data-icon="db"></span></div>
+        <div class="metric-value" id="today-traffic">—</div>
+        <div class="metric-unit">下载 + 上传</div>
       </div>
       <div class="card metric">
-        <div class="metric-label">活动连接</div>
+        <div class="metric-head"><span class="metric-label">活跃域名</span><span class="metric-icon" data-icon="globe"></span></div>
+        <div class="metric-value" id="today-domains">—</div>
+        <div class="metric-unit">今日去重</div>
+      </div>
+      <div class="card metric">
+        <div class="metric-head"><span class="metric-label">活跃应用</span><span class="metric-icon" data-icon="apps"></span></div>
+        <div class="metric-value" id="today-apps">—</div>
+        <div class="metric-unit">今日去重</div>
+      </div>
+      <div class="card metric">
+        <div class="metric-head"><span class="metric-label">活动连接</span><span class="metric-icon" data-icon="pulse"></span></div>
         <div class="metric-value" id="active-count">—</div>
-        <div class="metric-unit" id="core-version">mihomo</div>
+        <div class="metric-unit">当前实时</div>
       </div>
       <div class="card metric">
-        <div class="metric-label">连接结果</div>
+        <div class="metric-head"><span class="metric-label">连接结果</span><span class="metric-icon" data-icon="shield"></span></div>
         <div class="metric-value small" id="conn-results">—</div>
-        <div class="metric-unit">发起 / 拦截 / 失败（mihomo 日志确认）</div>
-      </div>
-      <div class="card metric">
-        <div class="metric-label">会话累计</div>
-        <div class="metric-value small" id="session-total">—</div>
-        <div class="metric-unit">自启动以来</div>
+        <div class="metric-unit">发起 / 拦截 / 失败</div>
       </div>
     </section>
 
-    <section class="card chart-card">
-      <div class="card-title">实时吞吐 <span class="hint">近 3 分钟</span></div>
-      <canvas id="speed-chart" height="120"></canvas>
-    </section>
+    <div class="overview-grid">
+      <section class="card">
+        <div class="card-title">流量趋势 <span class="hint" id="trend-range-hint">今日 · 按小时分桶</span>
+          <span class="live-badges"><span class="badge badge-down" id="live-down">↓ —</span><span class="badge badge-up" id="live-up">↑ —</span></span>
+        </div>
+        <canvas id="trend-chart" height="260"></canvas>
+      </section>
+      <section class="card">
+        <div class="card-title">代理与直连 <span class="hint" id="ratio-range-hint">范围内字节占比</span></div>
+        <canvas id="ratio-chart" height="200"></canvas>
+        <div id="ratio-legend" class="ratio-legend"></div>
+      </section>
+    </div>
 
     <div class="grid-2">
       <section class="card">
-        <div class="card-title">域名排行 <span class="hint">会话累计</span></div>
-        <div id="host-list" class="bar-list"><div class="empty">等待数据…</div></div>
+        <div class="card-title">域名排行 <span class="hint">今日 · 点击下钻</span></div>
+        <div id="domain-rank" class="bar-list"><div class="empty">等待数据…</div></div>
       </section>
+      <section class="card">
+        <div class="card-title">应用排行 <span class="hint">今日 · 点击下钻</span></div>
+        <div id="app-rank" class="bar-list"><div class="empty">等待数据…</div></div>
+      </section>
+    </div>
+
+    <div class="grid-2">
       <section class="card">
         <div class="card-title">规则命中 <span class="hint">mihomo 确认 · 会话累计</span></div>
         <div id="rule-list" class="bar-list"><div class="empty">等待数据…</div></div>
         <div class="card-title" style="margin-top:20px">出站分布</div>
         <div id="route-list" class="bar-list"><div class="empty">等待数据…</div></div>
-        <div class="card-title" style="margin-top:20px">应用流量 <span class="hint">ETW · 需管理员</span></div>
+      </section>
+      <section class="card">
+        <div class="card-title">应用流量 <span class="hint">ETW · 需管理员 · 会话累计</span></div>
         <div id="app-list" class="bar-list"><div class="empty">等待数据…</div></div>
+        <div class="card-title" style="margin-top:20px">实时速度</div>
+        <div class="speed-inline">
+          <span class="num-down" id="speed-down">—</span>
+          <span class="speed-sep">/</span>
+          <span class="num-up" id="speed-up">—</span>
+        </div>
       </section>
     </div>
 
@@ -86,7 +122,7 @@
     </section>
 
     <section class="card">
-      <div class="card-title">活动连接</div>
+      <div class="card-title">活动连接 <span class="hint">点击域名或应用可下钻</span></div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>域名 / 目标</th><th>应用</th><th>出站</th><th>规则</th><th>通道</th><th class="num">↓</th><th class="num">↑</th></tr></thead>
@@ -95,6 +131,15 @@
       </div>
     </section>
   </main>
+
+  <div class="modal-backdrop hidden" id="drill">
+    <div class="modal wide">
+      <h2 id="drill-title"></h2>
+      <div class="drill-summary" id="drill-summary"></div>
+      <div id="drill-tables"></div>
+      <div class="modal-actions"><button class="ghost-btn" id="drill-close">关闭</button></div>
+    </div>
+  </div>
 
   <div class="modal-backdrop hidden" id="modal">
     <div class="modal">
@@ -109,15 +154,6 @@
         <button class="ghost-btn" id="cfg-cancel">取消</button>
         <button class="primary-btn" id="cfg-save">保存并连接</button>
       </div>
-    </div>
-  </div>
-
-  <div class="modal-backdrop hidden" id="drill">
-    <div class="modal wide">
-      <h2 id="drill-title"></h2>
-      <div class="drill-summary" id="drill-summary"></div>
-      <div id="drill-tables"></div>
-      <div class="modal-actions"><button class="ghost-btn" id="drill-close">关闭</button></div>
     </div>
   </div>
 

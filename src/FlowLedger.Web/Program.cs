@@ -429,6 +429,62 @@ app.MapGet("/api/drill/domain", async (string name) =>
     return Results.Json(new { name, count, down, up, apps, recent }, jsonOptions);
 });
 
+app.MapGet("/api/overview", async (int minutes) =>
+{
+    var todayStart = DateTimeOffset.Now.Date;
+    var sinceForRange = minutes switch
+    {
+        15 => DateTimeOffset.Now.AddMinutes(-15),
+        60 => DateTimeOffset.Now.AddHours(-1),
+        360 => DateTimeOffset.Now.AddHours(-6),
+        _ => todayStart,
+    };
+    var bucketSeconds = minutes switch
+    {
+        15 => 60,
+        60 => 300,
+        360 => 1800,
+        _ => 3600,
+    };
+    var rows = await eventStore.ReadSinceAsync(todayStart.ToString("O"));
+    var inRange = rows.Where(row => row.Unix >= sinceForRange.ToUnixTimeSeconds()).ToArray();
+
+    uint conns = (uint)rows.Count;
+    ulong traffic = rows.Aggregate(0UL, (sum, row) => sum + row.Down + row.Up);
+    uint domains = (uint)rows.Select(row => row.Host).Distinct().Count();
+    uint apps = (uint)rows.Select(row => row.App).Distinct().Count();
+
+    var appRank = rows.GroupBy(row => row.App)
+        .Select(group => new { name = group.Key, down = group.Aggregate(0UL, (s, r) => s + r.Down), up = group.Aggregate(0UL, (s, r) => s + r.Up), count = (uint)group.Count() })
+        .OrderByDescending(item => item.down + item.up).Take(8).ToArray();
+    var domainRank = rows.GroupBy(row => row.Host)
+        .Select(group => new { name = group.Key, down = group.Aggregate(0UL, (s, r) => s + r.Down), up = group.Aggregate(0UL, (s, r) => s + r.Up), count = (uint)group.Count() })
+        .OrderByDescending(item => item.down + item.up).Take(8).ToArray();
+
+    var ratio = inRange.GroupBy(row => row.Route)
+        .Select(group => new { route = group.Key, bytes = group.Aggregate(0UL, (s, r) => s + r.Down + r.Up) }).ToArray();
+
+    var trend = inRange.GroupBy(row => row.Unix / bucketSeconds * bucketSeconds)
+        .Select(group => new
+        {
+            unix = group.Key,
+            down = group.Aggregate(0UL, (s, r) => s + r.Down),
+            up = group.Aggregate(0UL, (s, r) => s + r.Up),
+        })
+        .OrderBy(item => item.unix)
+        .Select(item => new { label = DateTimeOffset.FromUnixTimeSeconds(item.unix).ToLocalTime().ToString("HH:mm"), down = item.down, up = item.up })
+        .ToArray();
+
+    return Results.Json(new
+    {
+        today = new { conns, traffic, domains, apps },
+        apps = appRank,
+        domains = domainRank,
+        ratio,
+        trend,
+    }, jsonOptions);
+});
+
 app.MapGet("/api/drill/app", async (string name) =>
 {
     var (hosts, recent, down, up, count) = await eventStore.QueryAppAsync(name);

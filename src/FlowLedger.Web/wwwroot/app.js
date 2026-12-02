@@ -1,5 +1,20 @@
 const $ = (id) => document.getElementById(id);
 
+const PALETTE = ["#7c5cff", "#38bdf8", "#34d399", "#f59e0b", "#f472b6", "#a78bfa", "#22d3ee", "#fb7185"];
+
+const ICONS = {
+  flow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 17l4-6 4 3 5-8 3 4"/></svg>',
+  db: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="5" rx="8" ry="2.5"/><path d="M4 5v14c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5V5"/><path d="M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.8 3.8 9S14.5 18.3 12 21c-2.5-2.7-3.8-5.8-3.8-9S9.5 5.7 12 3z"/></svg>',
+  apps: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>',
+  pulse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12h4l3-8 4 16 3-8h6"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l8 3v6c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg>',
+};
+
+document.querySelectorAll(".metric-icon").forEach((el) => {
+  el.innerHTML = ICONS[el.dataset.icon] || "";
+});
+
 function fmtBytes(n) {
   if (n == null) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -9,9 +24,9 @@ function fmtBytes(n) {
   return text + " " + units[i];
 }
 
-function fmtSpeed(bytesPerSec) {
-  if (bytesPerSec == null) return "—";
-  return fmtBytes(bytesPerSec) + "/s";
+function fmtSpeed(n) {
+  if (n == null) return "—";
+  return fmtBytes(n) + "/s";
 }
 
 function esc(s) {
@@ -33,6 +48,156 @@ function displayName(name) {
   return APP_ALIASES[n] || name;
 }
 
+function setupCanvas(canvas, height) {
+  const ratio = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth;
+  canvas.width = w * ratio; canvas.height = height * ratio;
+  canvas.style.height = height + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  ctx.clearRect(0, 0, w, height);
+  return { ctx, w, h: height };
+}
+
+/* ---------- overview ---------- */
+
+let overviewRange = "today";
+const liveSeries = [];
+
+function renderOverviewCards(d, live) {
+  $("today-conns").textContent = d.today.conns ?? "—";
+  $("today-traffic").textContent = fmtBytes(d.today.traffic ?? 0);
+  $("today-domains").textContent = d.today.domains ?? "—";
+  $("today-apps").textContent = d.today.apps ?? "—";
+  $("active-count").textContent = live?.active ?? "—";
+  $("conn-results").textContent = `${live?.connsMatched ?? 0} / ${live?.connsBlocked ?? 0} / ${live?.connsFailed ?? 0}`;
+}
+
+function renderTrend(d) {
+  const canvas = $("trend-chart");
+  const { ctx, w, h } = setupCanvas(canvas, 260);
+  const rows = d.trend || [];
+  const padL = 56, padR = 14, padT = 14, padB = 26;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  if (!rows.length) {
+    ctx.fillStyle = "#8b93a7"; ctx.font = "12px Segoe UI";
+    ctx.fillText("所选范围内暂无数据", padL, h / 2);
+    return;
+  }
+
+  const maxV = Math.max(...rows.map((r) => r.down + r.up), 1);
+  ctx.strokeStyle = "rgba(255,255,255,0.05)"; ctx.lineWidth = 1;
+  ctx.fillStyle = "#8b93a7"; ctx.font = "10px Segoe UI";
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (plotH / 4) * i;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillText(fmtBytes(maxV * (1 - i / 4)), 4, y + 3);
+  }
+
+  const x = (i) => padL + (plotW * i) / Math.max(rows.length - 1, 1);
+  const y = (v) => padT + plotH - (v / maxV) * plotH;
+
+  const series = [
+    { key: "down", color: "#4f9cf9" },
+    { key: "up", color: "#34d399" },
+  ];
+  for (const s of series) {
+    const pts = rows.map((r, i) => [x(i), y(r[s.key])]);
+    if (pts.length < 2) continue;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      const mx = (x0 + x1) / 2;
+      ctx.bezierCurveTo(mx, y0, mx, y1, x1, y1);
+    }
+    ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.stroke();
+    ctx.lineTo(pts[pts.length - 1][0], padT + plotH);
+    ctx.lineTo(pts[0][0], padT + plotH); ctx.closePath();
+    const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    grad.addColorStop(0, s.color + "55"); grad.addColorStop(1, s.color + "00");
+    ctx.fillStyle = grad; ctx.fill();
+  }
+
+  ctx.fillStyle = "#8b93a7"; ctx.textAlign = "center";
+  const labelEvery = Math.ceil(rows.length / 6);
+  rows.forEach((r, i) => {
+    if (i % labelEvery === 0 || i === rows.length - 1) { ctx.fillText(r.label, x(i), h - 8); }
+  });
+  ctx.textAlign = "left";
+}
+
+function renderRatio(d) {
+  const canvas = $("ratio-chart");
+  const { ctx, w } = setupCanvas(canvas, 200);
+  const ratio = d.ratio || [];
+  const colors = { PROXY: "#7c5cff", DIRECT: "#34d399", UNKNOWN: "#64748b" };
+  const names = { PROXY: "代理", DIRECT: "直连", UNKNOWN: "未知" };
+  const data = ratio.map((r) => ({ name: names[r.route] || r.route, bytes: r.bytes, color: colors[r.route] || "#64748b" }));
+  const total = data.reduce((s, r) => s + r.bytes, 0);
+
+  const cx = w / 2, cy = 96, radius = 66, thickness = 22;
+  if (total <= 0) {
+    ctx.strokeStyle = "rgba(255,255,255,0.07)"; ctx.lineWidth = thickness;
+    ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "#8b93a7"; ctx.font = "12px Segoe UI"; ctx.textAlign = "center";
+    ctx.fillText("暂无数据", cx, cy + 4);
+  } else {
+    let angle = -Math.PI / 2;
+    for (const seg of data) {
+      const sweep = (seg.bytes / total) * Math.PI * 2;
+      ctx.strokeStyle = seg.color; ctx.lineWidth = thickness; ctx.lineCap = "butt";
+      ctx.beginPath(); ctx.arc(cx, cy, radius, angle, angle + Math.max(sweep, 0.01)); ctx.stroke();
+      angle += sweep;
+    }
+    const proxy = data.find((x) => x.name === "代理");
+    const proxyPct = proxy ? Math.round((proxy.bytes / total) * 100) : 0;
+    ctx.fillStyle = "#e6e9f0"; ctx.font = "600 20px Segoe UI"; ctx.textAlign = "center";
+    ctx.fillText(proxyPct + "%", cx, cy + 2);
+    ctx.fillStyle = "#8b93a7"; ctx.font = "10px Segoe UI";
+    ctx.fillText("代理占比", cx, cy + 20);
+  }
+
+  $("ratio-legend").innerHTML = data.map((seg) =>
+    `<span class="legend-item"><span class="legend-dot" style="background:${seg.color}"></span>${seg.name} · ${fmtBytes(seg.bytes)}</span>`
+  ).join("");
+}
+
+function renderRank(containerId, rows, kind) {
+  const el = $(containerId);
+  if (!rows || !rows.length) { el.innerHTML = '<div class="empty">等待数据…</div>'; return; }
+  const max = Math.max(...rows.map((r) => r.down + r.up), 1);
+  const color = kind === "app" ? PALETTE.slice().reverse() : PALETTE;
+  el.innerHTML = rows.map((r, i) => {
+    const total = r.down + r.up;
+    const pct = Math.max(2, (total / max) * 100);
+    const label = kind === "app" ? displayName(r.name) : r.name;
+    return `<div class="bar-row">
+      <div class="bar-name clickable" data-kind="${kind}" data-key="${esc(r.name)}" title="${esc(r.name)}">${esc(label)}</div>
+      <div class="bar-track"><div class="bar-fill rank" style="width:${pct}%;background:${color[i % color.length]}"></div></div>
+      <div class="bar-value">${fmtBytes(total)}</div>
+    </div>`;
+  }).join("");
+  el.querySelectorAll(".clickable").forEach((node) => {
+    node.onclick = () => openDrill(node.dataset.kind, node.dataset.key);
+  });
+}
+
+async function loadOverview() {
+  try {
+    const d = await (await fetch(`/api/overview?minutes=${overviewRange}`)).json();
+    renderOverviewCards(d, lastData);
+    renderTrend(d);
+    renderRatio(d);
+    renderRank("domain-rank", d.domains, "domain");
+    renderRank("app-rank", d.apps, "app");
+    const hints = { today: "今日 · 按小时分桶", 15: "近 15 分钟 · 按分钟分桶", 60: "近 1 小时 · 按 5 分钟分桶", 360: "近 6 小时 · 按 30 分钟分桶" };
+    $("trend-range-hint").textContent = hints[overviewRange] || "今日";
+  } catch {}
+}
+
+/* ---------- live ---------- */
+
 let lastData = null;
 
 function renderStatus(d) {
@@ -45,30 +210,30 @@ function renderStatus(d) {
     chip.className = "dot bad";
     text.textContent = d.state === "AccessDenied" ? "密钥被拒绝" : "未连接（点⚙设置）";
   }
-  $("core-version").textContent = d.version ? "core · " + d.version : "mihomo";
   $("capture-state").textContent = "应用采集 ETW: " + (d.captureState || "—") + (d.captureState !== "Running" ? "（以管理员运行可启用）" : "");
 }
 
-function renderMetrics(d) {
+function renderLive(d) {
   $("speed-down").textContent = fmtSpeed(d.speedDown);
   $("speed-up").textContent = fmtSpeed(d.speedUp);
-  $("active-count").textContent = d.active ?? "—";
+  $("live-down").textContent = "↓ " + fmtSpeed(d.speedDown);
+  $("live-up").textContent = "↑ " + fmtSpeed(d.speedUp);
   $("conn-results").textContent = `${d.connsMatched ?? 0} / ${d.connsBlocked ?? 0} / ${d.connsFailed ?? 0}`;
-  $("session-total").textContent = fmtBytes((d.sessionDown || 0) + (d.sessionUp || 0));
 }
 
 function renderBars(containerId, rows, drillKind) {
   const el = $(containerId);
   if (!rows || !rows.length) { el.innerHTML = '<div class="empty">等待数据…</div>'; return; }
   const max = Math.max(...rows.map((r) => r.down + r.up), 1);
-  el.innerHTML = rows.map((r) => {
+  el.innerHTML = rows.map((r, i) => {
     const total = r.down + r.up;
     const pct = Math.max(2, (total / max) * 100);
     const downShare = total > 0 ? (r.down / total) * 100 : 0;
     const key = r.host || r.route || r.app;
+    const label = drillKind === "app" ? displayName(key) : key;
     const click = drillKind ? ` class="clickable bar-name" data-kind="${drillKind}" data-key="${esc(key)}" title="点击查看下钻分析"` : ' class="bar-name"';
     return `<div class="bar-row">
-      <div${click}>${esc(drillKind ? displayName(key) : key)}</div>
+      <div${click}>${esc(label)}</div>
       <div class="bar-track">
         <div class="bar-fill" style="width:${pct}%">
           <div class="bar-down" style="width:${downShare}%"></div>
@@ -88,7 +253,7 @@ function renderBars(containerId, rows, drillKind) {
 function renderConnections(d) {
   const body = $("conn-body");
   const rows = d.connections || [];
-  if (!rows.length) { body.innerHTML = '<tr><td colspan="6" class="empty">暂无活动连接数据</td></tr>'; return; }
+  if (!rows.length) { body.innerHTML = '<tr><td colspan="7" class="empty">暂无活动连接数据</td></tr>'; return; }
   body.innerHTML = rows.map((r) => `<tr class="clickable" data-cell="host" data-key="${esc(r.host)}">
     <td class="clickable-host" data-cell="host" data-key="${esc(r.host)}">${esc(r.host)}</td>
     <td class="clickable" data-cell="app" data-key="${esc(r.app)}" title="${esc(r.app)}">${esc(displayName(r.app))}</td>
@@ -103,51 +268,7 @@ function renderConnections(d) {
   });
 }
 
-function drawChart(d) {
-  const canvas = $("speed-chart");
-  const ratio = window.devicePixelRatio || 1;
-  const w = canvas.clientWidth, h = 120;
-  canvas.width = w * ratio; canvas.height = h * ratio;
-  const ctx = canvas.getContext("2d");
-  ctx.scale(ratio, ratio);
-  ctx.clearRect(0, 0, w, h);
-
-  const samples = d.speedSamples || [];
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, "rgba(108, 140, 255, 0.35)");
-  grad.addColorStop(1, "rgba(108, 140, 255, 0)");
-
-  const maxV = Math.max(...samples, 1);
-  const step = samples.length > 1 ? w / (samples.length - 1) : w;
-  const pts = samples.map((v, i) => [i * step, h - 8 - (v / maxV) * (h - 22)]);
-
-  if (pts.length > 1) {
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (const [x, y] of pts) ctx.lineTo(x, y);
-    ctx.strokeStyle = "#6c8cff"; ctx.lineWidth = 1.8; ctx.stroke();
-    ctx.lineTo(pts[pts.length - 1][0], h); ctx.lineTo(pts[0][0], h); ctx.closePath();
-    ctx.fillStyle = grad; ctx.fill();
-  }
-
-  ctx.fillStyle = "#8b93a7"; ctx.font = "10px Segoe UI";
-  ctx.fillText(fmtSpeed(maxV), 4, 12);
-  ctx.fillText("0", 4, h - 2);
-}
-
-async function loadSettings() {
-  try {
-    const stored = JSON.parse(localStorage.getItem("flowledger-config") || "null");
-    if (stored) {
-      $("cfg-controller").value = stored.controller || "http://127.0.0.1:9097";
-      $("cfg-secret").value = stored.secret || "";
-      $("cfg-port").value = stored.port || 7897;
-      return;
-    }
-  } catch {}
-  $("cfg-controller").value = "http://127.0.0.1:9097";
-  $("cfg-port").value = 7897;
-}
+/* ---------- history ---------- */
 
 let historyStream = "proxy-hosts";
 
@@ -161,12 +282,7 @@ async function loadHistory() {
 
 function drawHistoryChart(report) {
   const canvas = $("history-chart");
-  const ratio = window.devicePixelRatio || 1;
-  const w = canvas.clientWidth, h = 140;
-  canvas.width = w * ratio; canvas.height = h * ratio;
-  const ctx = canvas.getContext("2d");
-  ctx.scale(ratio, ratio);
-  ctx.clearRect(0, 0, w, h);
+  const { ctx, w, h } = setupCanvas(canvas, 140);
   const days = report.days || [];
   if (!days.length) {
     ctx.fillStyle = "#8b93a7"; ctx.font = "12px Segoe UI";
@@ -174,19 +290,19 @@ function drawHistoryChart(report) {
     return;
   }
   const maxV = Math.max(...days.map((x) => x.down + x.up), 1);
-  const gap = 8, bw = Math.max(10, (w - gap * (days.length + 1)) / days.length);
+  const gap = 10, bw = Math.max(12, (w - gap * (days.length + 1)) / days.length);
   days.forEach((d, i) => {
     const total = d.down + d.up;
-    const bh = Math.max(2, (total / maxV) * (h - 34));
+    const bh = Math.max(2, (total / maxV) * (h - 36));
     const x = gap + i * (bw + gap);
     const downH = total > 0 ? bh * (d.down / total) : 0;
     ctx.fillStyle = "#4f9cf9";
-    ctx.fillRect(x, h - 20 - downH, bw, downH);
-    ctx.fillStyle = "#4fd6be";
-    ctx.fillRect(x, h - 20 - bh, bw, bh - downH);
+    ctx.fillRect(x, h - 22 - downH, bw, downH);
+    ctx.fillStyle = "#34d399";
+    ctx.fillRect(x, h - 22 - bh, bw, bh - downH);
     ctx.fillStyle = "#8b93a7"; ctx.font = "10px Segoe UI"; ctx.textAlign = "center";
-    ctx.fillText(d.date, x + bw / 2, h - 6);
-    ctx.fillText(fmtBytes(total), x + bw / 2, h - 24 - bh);
+    ctx.fillText(d.date, x + bw / 2, h - 8);
+    ctx.fillText(fmtBytes(total), x + bw / 2, h - 28 - bh);
     ctx.textAlign = "left";
   });
 }
@@ -214,6 +330,8 @@ function renderHistoryTop(report) {
     </div>`;
   }).join("");
 }
+
+/* ---------- drill ---------- */
 
 async function openDrill(kind, key) {
   $("drill").classList.remove("hidden");
@@ -245,24 +363,34 @@ async function openDrill(kind, key) {
   }
 }
 
+/* ---------- init ---------- */
+
+async function loadSettings() {
+  try {
+    const stored = JSON.parse(localStorage.getItem("flowledger-config") || "null");
+    if (stored) {
+      $("cfg-controller").value = stored.controller || "http://127.0.0.1:9097";
+      $("cfg-secret").value = stored.secret || "";
+      $("cfg-port").value = stored.port || 7897;
+      return;
+    }
+  } catch {}
+  $("cfg-controller").value = "http://127.0.0.1:9097";
+  $("cfg-port").value = 7897;
+}
+
 async function init() {
   await loadSettings();
-  // Push saved config to server on boot.
   const stored = JSON.parse(localStorage.getItem("flowledger-config") || "null");
   if (stored) await fetch("/api/config", { method: "POST", body: JSON.stringify(stored) });
 
   $("settings-btn").onclick = () => $("modal").classList.remove("hidden");
   $("cfg-cancel").onclick = () => $("modal").classList.add("hidden");
   $("drill-close").onclick = () => $("drill").classList.add("hidden");
-  $("cfg-save").onclick = async () => {
-    const config = {
-      controller: $("cfg-controller").value.trim(),
-      secret: $("cfg-secret").value,
-      port: Number($("cfg-port").value) || 7897,
-    };
-    localStorage.setItem("flowledger-config", JSON.stringify(config));
-    await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config) });
-    $("modal").classList.add("hidden");
+  $("refresh-btn").onclick = () => { loadOverview(); refresh(); };
+  $("range-select").onchange = () => {
+    overviewRange = $("range-select").value;
+    loadOverview();
   };
 
   document.querySelectorAll("#history-tabs .tab").forEach((btn) => {
@@ -275,6 +403,8 @@ async function init() {
   });
   loadHistory();
   setInterval(loadHistory, 60000);
+  loadOverview();
+  setInterval(loadOverview, 10000);
 
   setInterval(refresh, 2000);
   refresh();
@@ -285,14 +415,12 @@ async function refresh() {
     const d = await (await fetch("/api/live")).json();
     lastData = d;
     renderStatus(d);
-    renderMetrics(d);
-    renderBars("host-list", d.hosts, "domain");
+    renderLive(d);
     renderBars("rule-list", (d.rules || []).map((r) => ({ host: r.label, down: r.down, up: r.up, count: r.count })));
     renderBars("route-list", d.routes);
-    renderBars("app-list", (d.apps || []).map((a) => ({ host: a.app, down: a.bytes, up: 0 })), "app");
+    renderBars("app-list", (d.apps || []).map((a) => ({ host: displayName(a.app), down: a.bytes, up: 0 })));
     renderConnections(d);
-    drawChart(d);
-  } catch (e) {
+  } catch {
     const chip = $("state-chip").querySelector(".dot");
     chip.className = "dot bad";
     $("state-text").textContent = "服务未响应";

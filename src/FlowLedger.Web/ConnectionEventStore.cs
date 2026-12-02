@@ -58,6 +58,40 @@ public sealed class ConnectionEventStore(string path)
         finally { gate.Release(); }
     }
 
+    public sealed record OverviewRow(string Host, string App, string Route, long Unix, ulong Down, ulong Up);
+
+    public sealed record OverviewTotals(uint Connections, ulong Traffic, uint Domains, uint Apps, uint Routes);
+
+    /// <summary>Reads raw rows since the ISO threshold; ISO "O" strings with a constant
+    /// local offset compare lexicographically in chronological order, which keeps the
+    /// query index-friendly. Bucketing and ranking happen in memory.</summary>
+    public async Task<IReadOnlyList<OverviewRow>> ReadSinceAsync(string sinceIso)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            return await Task.Run(() =>
+            {
+                EnsureInitialized();
+                using var connection = Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "SELECT ts, host, app, route, down, up FROM connections WHERE ts >= $since ORDER BY ts;";
+                command.Parameters.AddWithValue("$since", sinceIso);
+                using var reader = command.ExecuteReader();
+                var rows = new List<OverviewRow>();
+                while (reader.Read())
+                {
+                    var ts = DateTimeOffset.Parse(reader.GetString(0), CultureInfo.InvariantCulture);
+                    rows.Add(new OverviewRow(reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                        ts.ToUnixTimeSeconds(), (ulong)reader.GetInt64(4), (ulong)reader.GetInt64(5)));
+                }
+
+                return rows as IReadOnlyList<OverviewRow>;
+            });
+        }
+        finally { gate.Release(); }
+    }
+
     public async Task PruneAsync()
     {
         await gate.WaitAsync();
