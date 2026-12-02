@@ -556,13 +556,21 @@ app.MapGet("/api/history/report", (string stream, int days) =>
         var zone = TimeZoneInfo.Local;
         var dayRows = new Dictionary<DateOnly, (ulong Down, ulong Up)>();
         var entityRows = new Dictionary<string, (string Label, ulong Down, ulong Up)>();
+        // 24h x 7d heatmap matrix, local time, Monday-first.
+        var hours = new ulong[24 * 7];
+        var weekDays = new string[7] { "", "", "", "", "", "", "" };
         foreach (var fact in readout.Facts)
         {
-            var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(fact.CapturedAt, zone).DateTime);
+            var local = TimeZoneInfo.ConvertTime(fact.CapturedAt, zone).DateTime;
+            var day = DateOnly.FromDateTime(local);
             var dayEntry = dayRows.GetValueOrDefault(day);
             dayRows[day] = (dayEntry.Down + fact.Traffic.ReceivedBytes, dayEntry.Up + fact.Traffic.SentBytes);
             var entity = entityRows.GetValueOrDefault(fact.Label);
             entityRows[fact.Label] = (fact.Label, entity.Down + fact.Traffic.ReceivedBytes, entity.Up + fact.Traffic.SentBytes);
+            var dow = ((int)local.DayOfWeek + 6) % 7;
+            var names = new[] { "周一", "周二", "周三", "周四", "周五", "周六", "周日" };
+            if (weekDays[dow].Length == 0) { weekDays[dow] = $"{names[dow]} {day.ToString("dd")}"; }
+            hours[local.Hour * 7 + dow] += fact.Traffic.ReceivedBytes + fact.Traffic.SentBytes;
         }
 
         return Results.Json(new
@@ -572,11 +580,12 @@ app.MapGet("/api/history/report", (string stream, int days) =>
             days = dayRows.OrderBy(item => item.Key).Select(item => new { date = item.Key.ToString("MM-dd"), down = item.Value.Down, up = item.Value.Up }).ToArray(),
             top = entityRows.Values.OrderByDescending(item => item.Down + item.Up).Take(10)
                 .Select(item => new { label = item.Label, down = item.Down, up = item.Up }).ToArray(),
+            heatmap = new { hours, weekDays },
         }, jsonOptions);
     }
-    catch
+    catch (Exception ex)
     {
-        return Results.Json(new { exists = false }, jsonOptions);
+        return Results.Json(new { exists = false, error = ex.GetType().Name + ": " + ex.Message }, jsonOptions);
     }
 });
 

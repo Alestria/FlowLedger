@@ -322,29 +322,47 @@ async function loadHistory() {
 
 function drawHistoryChart(report) {
   const canvas = $("history-chart");
-  const { ctx, w, h } = setupCanvas(canvas, 140);
-  const days = report.days || [];
-  if (!days.length) {
-    ctx.fillStyle = "#8b93a7"; ctx.font = "12px Segoe UI";
-    ctx.fillText("近 7 天暂无数据 · 仪表盘持续运行后自动累积", 8, 20);
-    return;
+  if (!canvas) return;
+  const { ctx, w, h } = setupCanvas(canvas, 150);
+  const grid = report.heatmap;
+  if (!grid || !grid.hours) { return; }
+
+  // Backend flattens as [hour*7 + day]; JS rebuilds hour-major matrix.
+  const flat = grid.hours || [];
+  const hours = 24;
+  const days = grid.weekDays ? grid.weekDays.length : 7;
+  const matrix = [];
+  for (let hr = 0; hr < hours; hr++) { matrix[hr] = []; for (let d = 0; d < days; d++) { matrix[hr][d] = flat[hr * days + d] || 0; } }
+  const legendW = 92, cellGap = 3, padT = 26, padB = 10, padL = 4, padR = 4;
+  const cellW = (w - legendW - padL - padR - cellGap * (hours - 1)) / hours;
+  const cellH = Math.min(18, (h - padT - padB - cellGap * (days - 1)) / days);
+
+  // Horizontal rows = days (Mon..Sun), vertical columns = hours (0..23).
+  ctx.font = "10px Segoe UI";
+  for (let d = 0; d < days; d++) {
+    const y = padT + d * (cellH + cellGap);
+    ctx.fillStyle = "#5a6172"; ctx.textAlign = "right";
+    ctx.fillText((grid.weekDays && grid.weekDays[d]) || (d + 1), legendW - 8, y + cellH - 4);
+    for (let hr = 0; hr < hours; hr++) {
+      const value = matrix[hr] ? (matrix[hr][d] || 0) : 0;
+      const intensity = value > 0 ? Math.min(1, Math.log10(value + 1) / 4.5) : 0; // log scale so both tiny and heavy traffic read
+      const x = legendW + padL + hr * (cellW + cellGap);
+      if (value > 0) {
+        ctx.fillStyle = `rgba(108, 140, 255, ${0.18 + intensity * 0.82})`;
+      } else {
+        ctx.fillStyle = "rgba(255,255,255,0.025)";
+      }
+      ctx.beginPath();
+      if (ctx.roundRect) { ctx.roundRect(x, y, cellW, cellH, 3); } else { ctx.rect(x, y, cellW, cellH); }
+      ctx.fill();
+    }
   }
-  const maxV = Math.max(...days.map((x) => x.down + x.up), 1);
-  const gap = 10, bw = Math.max(12, (w - gap * (days.length + 1)) / days.length);
-  days.forEach((d, i) => {
-    const total = d.down + d.up;
-    const bh = Math.max(2, (total / maxV) * (h - 36));
-    const x = gap + i * (bw + gap);
-    const downH = total > 0 ? bh * (d.down / total) : 0;
-    ctx.fillStyle = "#4f9cf9";
-    ctx.fillRect(x, h - 22 - downH, bw, downH);
-    ctx.fillStyle = "#34d399";
-    ctx.fillRect(x, h - 22 - bh, bw, bh - downH);
-    ctx.fillStyle = "#8b93a7"; ctx.font = "10px Segoe UI"; ctx.textAlign = "center";
-    ctx.fillText(d.date, x + bw / 2, h - 8);
-    ctx.fillText(fmtBytes(total), x + bw / 2, h - 28 - bh);
-    ctx.textAlign = "left";
-  });
+
+  ctx.textAlign = "left"; ctx.fillStyle = "#5a6172";
+  for (let hr = 0; hr < hours; hr += 4) {
+    const x = legendW + padL + hr * (cellW + cellGap);
+    ctx.fillText(String(hr).padStart(2, "0"), x, 12);
+  }
 }
 
 function renderHistoryTop(report) {
