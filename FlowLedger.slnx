@@ -5,6 +5,7 @@
     <Project Path="src/FlowLedger.Infrastructure.Windows/FlowLedger.Infrastructure.Windows.csproj" />
     <Project Path="src/FlowLedger.Collector/FlowLedger.Collector.csproj" />
     <Project Path="src/FlowLedger.Desktop/FlowLedger.Desktop.csproj" />
+    <Project Path="src/FlowLedger.Web/FlowLedger.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FlowLedger.Domain.Tests/FlowLedger.Domain.Tests.csproj" />

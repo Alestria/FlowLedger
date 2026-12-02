@@ -1,0 +1,283 @@
+using System.Diagnostics;
+using System.Net;
+using System.Text.Json;
+using FlowLedger.Application.Monitoring;
+using FlowLedger.Application.Proxy;
+using FlowLedger.Domain.Proxy;
+using FlowLedger.Infrastructure.Windows.History;
+using FlowLedger.Infrastructure.Windows.Monitoring;
+using FlowLedger.Infrastructure.Windows.Proxy;
+
+// FlowLedger local dashboard host. Loopback only; the controller secret is supplied
+// locally (env var or UI) and kept in memory, never persisted. ETW starts only when
+// the process is elevated; without elevation the dashboard still shows Clash data.
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.WebHost.UseUrls("http://127.0.0.1:8940");
+var app = builder.Build();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+var gate = new SemaphoreSlim(1, 1);
+string controller = Environment.GetEnvironmentVariable("FLOWLEDGER_CONTROLLER") ?? "http://127.0.0.1:9097";
+string secret = Environment.GetEnvironmentVariable("FLOWLEDGER_CONTROLLER_SECRET") ?? "";
+int proxyPort = int.TryParse(Environment.GetEnvironmentVariable("FLOWLEDGER_PROXY_PORT"), out var configuredPort) ? configuredPort : 7897;
+
+ClashProxySource? proxySource = null;
+IApplicationTrafficSource? appSource = OperatingSystem.IsWindows() ? new WindowsApplicationTrafficSource() : null;
+if (appSource is { } applicationSource && applicationSource.Read().State == ApplicationCaptureState.Running)
+{
+    Console.WriteLine("ETW application capture running.");
+}
+
+var connectionTotals = new Dictionary<Guid, (DateTimeOffset Started, ulong Down, ulong Up)>();
+var hostTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
+var routeTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
+var appTotals = new Dictionary<string, ulong>();
+ulong sessionDown = 0;
+ulong sessionUp = 0;
+ulong lastDown = 0;
+ulong lastUp = 0;
+long lastSampleTicks = 0;
+string proxyVersion = "";
+var speedSamples = new Queue<double>();
+LiveStats? latest = null;
+string proxyState = "Unavailable";
+int proxyErrorCode;
+string captureState = "Unavailable";
+
+void ResetSession()
+{
+    connectionTotals.Clear();
+    hostTotals.Clear();
+    routeTotals.Clear();
+    sessionDown = sessionUp = lastDown = lastUp = 0;
+    lastSampleTicks = 0;
+    speedSamples.Clear();
+    latest = null;
+}
+
+async Task PollOnceAsync()
+{
+    var readout = await ReadProxyAsync();
+    var nowTicks = Stopwatch.GetTimestamp();
+    proxyState = readout.State.ToString();
+    proxyErrorCode = readout.ErrorCode;
+    if (readout.State != ProxyReadState.Available || readout.Observation is not { } observation)
+    {
+        latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, 0, 0, sessionDown, sessionUp,
+            speedSamples.ToArray(), [], [], [], captureState,
+            appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(), 0);
+        return;
+    }
+
+    if (!string.IsNullOrEmpty(readout.Version) && readout.Version != proxyVersion && proxyVersion.Length > 0)
+    {
+        ResetSession();
+    }
+
+    proxyVersion = string.IsNullOrEmpty(readout.Version) ? proxyVersion : readout.Version;
+    var seconds = lastSampleTicks == 0 ? 0 : (nowTicks - lastSampleTicks) / (double)Stopwatch.Frequency;
+    ulong nowDown = 0;
+    ulong nowUp = 0;
+    var hostDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
+    var routeDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
+    var rows = new List<ConnectionRow>();
+    foreach (var connection in observation.Connections)
+    {
+        nowDown += connection.Total.ReceivedBytes;
+        nowUp += connection.Total.SentBytes;
+        var previous = connectionTotals.GetValueOrDefault(connection.Id);
+        var downDelta = connection.Total.ReceivedBytes >= previous.Down ? connection.Total.ReceivedBytes - previous.Down : 0;
+        var upDelta = connection.Total.SentBytes >= previous.Up ? connection.Total.SentBytes - previous.Up : 0;
+        connectionTotals[connection.Id] = (connection.Started, connection.Total.ReceivedBytes, connection.Total.SentBytes);
+        if (downDelta == 0 && upDelta == 0 && previous.Started == default) { continue; }
+
+        var host = string.IsNullOrEmpty(connection.Host) ? "ip:" + connection.Id.ToString("N")[..6] : connection.Host;
+        var route = connection.Route switch
+        {
+            ProxyRoute.CoreDirect => "DIRECT",
+            ProxyRoute.CoreProxy => "PROXY",
+            _ => "UNKNOWN",
+        };
+        var hostEntry = hostDeltas.GetValueOrDefault(host);
+        hostDeltas[host] = (hostEntry.Down + downDelta, hostEntry.Up + upDelta, hostEntry.Count + 1);
+        var routeEntry = routeDeltas.GetValueOrDefault(route);
+        routeDeltas[route] = (routeEntry.Down + downDelta, routeEntry.Up + upDelta, routeEntry.Count + 1);
+        rows.Add(new ConnectionRow(connection.Id, host, connection.Owner?.Name ?? "unknown",
+            connection.Ingress == ProxyIngress.Tun ? "tun" : "proxy", route,
+            connection.Total.ReceivedBytes, connection.Total.SentBytes, connection.Started.ToLocalTime()));
+    }
+
+    var liveIds = observation.Connections.Select(item => item.Id).ToHashSet();
+    foreach (var stale in connectionTotals.Keys.Where(id => !liveIds.Contains(id)).ToList()) { connectionTotals.Remove(stale); }
+
+    if (seconds > 0.2 && nowDown >= lastDown && nowUp >= lastUp)
+    {
+        speedSamples.Enqueue((nowDown - lastDown + nowUp - lastUp) / seconds);
+        while (speedSamples.Count > 90) { speedSamples.Dequeue(); }
+        sessionDown += nowDown - lastDown;
+        sessionUp += nowUp - lastUp;
+        lastDown = nowDown;
+        lastUp = nowUp;
+    }
+
+    lastSampleTicks = nowTicks;
+
+    foreach (var (host, delta) in hostDeltas)
+    {
+        var entry = hostTotals.GetValueOrDefault(host);
+        hostTotals[host] = (entry.Down + delta.Down, entry.Up + delta.Up, entry.Count + delta.Count);
+    }
+
+    foreach (var (route, delta) in routeDeltas)
+    {
+        var entry = routeTotals.GetValueOrDefault(route);
+        routeTotals[route] = (entry.Down + delta.Down, entry.Up + delta.Up, entry.Count + delta.Count);
+    }
+
+    if (appSource is { } applicationSource && applicationSource.Read() is { } applicationSnapshot)
+    {
+        captureState = applicationSnapshot.State.ToString();
+        foreach (var process in applicationSnapshot.Ledger.Processes)
+        {
+            var total = process.Traffic.Tcp4.ReceivedBytes + process.Traffic.Tcp4.SentBytes
+                + process.Traffic.Tcp6.ReceivedBytes + process.Traffic.Tcp6.SentBytes
+                + process.Traffic.Udp4.ReceivedBytes + process.Traffic.Udp4.SentBytes
+                + process.Traffic.Udp6.ReceivedBytes + process.Traffic.Udp6.SentBytes;
+            appTotals[process.Name] = total;
+        }
+    }
+
+    latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, nowDown, nowUp, sessionDown, sessionUp,
+        speedSamples.ToArray(),
+        hostTotals.OrderByDescending(item => item.Value.Down + item.Value.Up).Take(12)
+            .Select(item => new HostStat(item.Key, item.Value.Down, item.Value.Up, item.Value.Count)).ToArray(),
+        routeTotals.OrderByDescending(item => item.Value.Down + item.Value.Up).Take(8)
+            .Select(item => new RouteStat(item.Key, item.Value.Down, item.Value.Up, item.Value.Count)).ToArray(),
+        rows.OrderByDescending(row => row.Down + row.Up).ToArray(),
+        captureState,
+        appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(),
+        observation.Connections.Count);
+}
+
+async Task<ProxyReadout> ReadProxyAsync()
+{
+    await gate.WaitAsync();
+    try
+    {
+        proxySource ??= new ClashProxySource(controller, secret, proxyPort);
+        return await proxySource.ReadAsync();
+    }
+    finally { gate.Release(); }
+}
+
+_ = Task.Run(async () =>
+{
+    while (true)
+    {
+        try { await PollOnceAsync(); }
+        catch { /* keep polling; state surfaces in the UI */ }
+        await Task.Delay(2000);
+    }
+});
+
+var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+app.MapGet("/api/live", () => Results.Json(latest, jsonOptions));
+
+app.MapGet("/api/diag", () =>
+{
+    var reader = new WindowsTcpOwners();
+    var snapshot = reader.Read();
+    var portStats = snapshot.Rows.Where(row => row.LocalPort is 9097 or 7897)
+        .GroupBy(row => (row.LocalPort, row.State))
+        .Select(group => new { localPort = group.Key.LocalPort, state = group.Key.State, count = group.Count(), pids = group.Select(row => row.Process?.ProcessId).Distinct().ToArray() })
+        .OrderBy(item => item.localPort).ThenBy(item => item.state).ToArray();
+    var stateHistogram = snapshot.Rows.GroupBy(row => row.State).Select(group => new { state = group.Key, count = group.Count() }).OrderBy(item => item.state);
+
+    string identityProbe;
+    try
+    {
+        var candidate = snapshot.Rows.FirstOrDefault(item => item.LocalPort == 9097 && item.State == 2);
+        var pid = candidate?.RawPid ?? 0;
+        if (pid == 0) { identityProbe = "no listener row"; }
+        else
+        {
+            var mihomo = System.Diagnostics.Process.GetProcessById(pid);
+            string start;
+            try { start = mihomo.StartTime.ToString("HH:mm:ss"); }
+            catch (Exception startError) { start = startError.GetType().Name + ":" + startError.HResult; }
+            identityProbe = $"pid={pid} name={mihomo.ProcessName} start={start} user={Environment.UserName} elevated={new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)}";
+        }
+    }
+    catch (Exception probeError) { identityProbe = probeError.GetType().Name + ":" + probeError.Message; }
+
+    return Results.Json(new
+    {
+        available = snapshot.Available,
+        rows = snapshot.Rows.Count,
+        core = snapshot.Controller(9097)?.ProcessId,
+        owner = snapshot.Controller(7897)?.ProcessId,
+        state = proxyState,
+        portStats,
+        identityProbe,
+    }, jsonOptions);
+});
+
+app.MapPost("/api/config", async (HttpContext context) =>
+{
+    using var payload = await JsonDocument.ParseAsync(context.Request.Body);
+    var newController = controller;
+    if (payload.RootElement.TryGetProperty("controller", out var c) && c.GetString() is { } value &&
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && IPAddress.TryParse(uri.Host, out var address) && IPAddress.IsLoopback(address))
+    {
+        newController = value;
+    }
+
+    var newSecret = payload.RootElement.TryGetProperty("secret", out var s) ? (s.GetString() ?? "") : secret;
+    var newPort = payload.RootElement.TryGetProperty("port", out var p) && p.TryGetInt32(out var parsed) && parsed is > 0 and <= 65535 ? parsed : proxyPort;
+    await gate.WaitAsync();
+    try
+    {
+        if (proxySource is not null) { await proxySource.DisposeAsync(); proxySource = null; }
+        controller = newController; secret = newSecret; proxyPort = newPort;
+        ResetSession();
+    }
+    finally { gate.Release(); }
+    return Results.Json(new { ok = true }, jsonOptions);
+});
+
+app.MapGet("/api/history", () =>
+{
+    try
+    {
+        if (!OperatingSystem.IsWindows() || !File.Exists(SqliteHistoryStore.DefaultPath))
+        {
+            return Results.Json(new { exists = false, streams = Array.Empty<object>() }, jsonOptions);
+        }
+
+        var store = new SqliteHistoryStore(SqliteHistoryStore.DefaultPath);
+        store.Initialize();
+        var streams = store.GetStreams().Select(stream => new { id = stream.Id, layer = stream.Layer.ToString(), name = stream.Name }).ToArray();
+        return Results.Json(new { exists = true, streams }, jsonOptions);
+    }
+    catch
+    {
+        return Results.Json(new { exists = false, streams = Array.Empty<object>() }, jsonOptions);
+    }
+});
+
+app.Run();
+
+record ConnectionRow(Guid Id, string Host, string App, string Network, string Route, ulong Down, ulong Up, DateTimeOffset Started);
+record LiveStats(string State, string Version, int ErrorCode, ulong Down, ulong Up, ulong SessionDown, ulong SessionUp,
+    double[] SpeedSamples, HostStat[] Hosts, RouteStat[] Routes, ConnectionRow[] Connections,
+    string CaptureState, AppStat[] Apps, int Active);
+record HostStat(string Host, ulong Down, ulong Up, uint Count);
+record RouteStat(string Route, ulong Down, ulong Up, uint Count);
+record AppStat(string App, ulong Bytes);
+
+

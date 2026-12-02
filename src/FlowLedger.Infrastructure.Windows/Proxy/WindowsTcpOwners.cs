@@ -6,7 +6,7 @@ using FlowLedger.Domain.Proxy;
 
 namespace FlowLedger.Infrastructure.Windows.Proxy;
 
-internal sealed record TcpOwnerRow(string LocalAddress, int LocalPort, string RemoteAddress, int RemotePort, uint State, ProxyProcess? Process);
+internal sealed record TcpOwnerRow(string LocalAddress, int LocalPort, string RemoteAddress, int RemotePort, uint State, ProxyProcess? Process, int RawPid = 0);
 internal sealed record TcpOwnerSnapshot(bool Available, IReadOnlyList<TcpOwnerRow> Rows)
 {
     internal ProxyProcess? Controller(int port)
@@ -57,7 +57,7 @@ internal sealed class WindowsTcpOwners : ITcpOwnerReader
                             var local = Address(pointer, family == 2 ? 4 : 0, family);
                             var remote = Address(pointer, family == 2 ? 12 : 24, family);
                             rows.Add(new(local, Port(pointer, family == 2 ? 8 : 20), remote, Port(pointer, family == 2 ? 16 : 44),
-                                unchecked((uint)Marshal.ReadInt32(pointer, family == 2 ? 0 : 48)), process));
+                                unchecked((uint)Marshal.ReadInt32(pointer, family == 2 ? 0 : 48)), process, pid));
                         }
 
                         break;
@@ -78,7 +78,13 @@ internal sealed class WindowsTcpOwners : ITcpOwnerReader
         try
         {
             using var process = Process.GetProcessById(pid);
-            return new(pid, process.StartTime.ToUniversalTime().Ticks, process.ProcessName);
+            // Service-hosted cores (e.g. clash_verge_service running mihomo as SYSTEM) deny
+            // start-time queries to a non-elevated caller. Keep the identity with start ticks 0
+            // rather than dropping it: attribution then relies on PID uniqueness for that core.
+            long start;
+            try { start = process.StartTime.ToUniversalTime().Ticks; }
+            catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or NotSupportedException) { start = 0; }
+            return new(pid, start, process.ProcessName);
         }
         catch (Exception exception) when (exception is Win32Exception or ArgumentException or InvalidOperationException or NotSupportedException) { return null; }
     }

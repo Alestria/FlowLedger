@@ -92,7 +92,7 @@ public sealed class ClashProxySource : IProxyTrafficSource
                 var first = MatchOwner(connection, before, beforeCore, proxyPort);
                 var last = MatchOwner(connection, after, beforeCore, proxyPort);
                 return new ProxyConnectionSample(connection.Id, connection.Started, connection.Total,
-                    first is not null && first == last ? first : null, connection.Ingress, connection.Route);
+                    first is not null && first == last ? first : null, connection.Ingress, connection.Route, connection.Host);
             }).ToArray();
             return new(ProxyReadState.Available, version, new(epoch, DateTimeOffset.UtcNow,
                 TimeSpan.FromSeconds((double)Stopwatch.GetTimestamp() / Stopwatch.Frequency), parsed.CoreTotal, connections), 0);
