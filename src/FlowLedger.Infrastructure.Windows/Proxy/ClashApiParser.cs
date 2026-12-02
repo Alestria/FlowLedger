@@ -7,7 +7,8 @@ using FlowLedger.Domain.Proxy;
 namespace FlowLedger.Infrastructure.Windows.Proxy;
 
 internal sealed record ClashConnection(Guid Id, DateTimeOffset Started, TrafficVolume Total, string Network,
-    string SourceAddress, int SourcePort, string DestinationAddress, int DestinationPort, string Host, ProxyIngress Ingress, ProxyRoute Route);
+    string SourceAddress, int SourcePort, string DestinationAddress, int DestinationPort, string Host,
+    string Rule, string RulePayload, ProxyIngress Ingress, ProxyRoute Route);
 internal sealed record ClashConnections(TrafficVolume CoreTotal, IReadOnlyList<ClashConnection> Connections);
 
 internal static class ClashApiParser
@@ -44,7 +45,7 @@ internal static class ClashApiParser
 
             rows.Add(new(id, started.ToUniversalTime(), volume, Text(metadata, "network").ToLowerInvariant(),
                 Address(metadata, "sourceIP"), Port(metadata, "sourcePort"), Address(metadata, "destinationIP"), Port(metadata, "destinationPort"),
-                HostName(metadata), ingress, route));
+                HostName(metadata), RuleName(item), RuleName(item, "rulePayload"), ingress, route));
         }
 
         return new(total, rows);
@@ -67,6 +68,14 @@ internal static class ClashApiParser
         if (host.Length == 0) { host = Text(metadata, "sniffHost"); }
         if (host.Length > 253 || host.Any(char.IsControl) || host.Contains('@')) { return ""; }
         return host;
+    }
+
+    /// <summary>Confirmed routing rule reported by the core itself (top-level rule/rulePayload).</summary>
+    private static string RuleName(JsonElement item, string name = "rule")
+    {
+        var value = Text(item, name);
+        if (value.Length > 200 || value.Any(char.IsControl)) { return ""; }
+        return value;
     }
     private static string Address(JsonElement metadata, string name) => IPAddress.TryParse(Text(metadata, name), out var address) ? address.ToString() : "";
     private static int Port(JsonElement metadata, string name)

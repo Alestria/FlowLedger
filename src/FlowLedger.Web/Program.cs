@@ -46,6 +46,7 @@ var previousAppTotals = new Dictionary<string, ulong>();
 var connectionTotals = new Dictionary<Guid, (DateTimeOffset Started, ulong Down, ulong Up)>();
 var hostTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var routeTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
+var ruleTotals = new Dictionary<string, (string Rule, string Payload, ulong Down, ulong Up, uint Count)>();
 var appTotals = new Dictionary<string, ulong>();
 ulong sessionDown = 0;
 ulong sessionUp = 0;
@@ -81,7 +82,7 @@ async Task PollOnceAsync()
     {
         latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, 0, 0, sessionDown, sessionUp, speedDown, speedUp,
             speedSamples.ToArray(), [], [], [], captureState,
-            appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(), 0);
+            appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(), 0, []);
         return;
     }
 
@@ -98,6 +99,7 @@ async Task PollOnceAsync()
     ulong upDeltaSum = 0;
     var hostDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
     var routeDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
+    var ruleDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
     var rows = new List<ConnectionRow>();
     foreach (var connection in observation.Connections)
     {
@@ -122,9 +124,13 @@ async Task PollOnceAsync()
         hostDeltas[host] = (hostEntry.Down + downDelta, hostEntry.Up + upDelta, hostEntry.Count + 1);
         var routeEntry = routeDeltas.GetValueOrDefault(route);
         routeDeltas[route] = (routeEntry.Down + downDelta, routeEntry.Up + upDelta, routeEntry.Count + 1);
+        var ruleKey = string.IsNullOrEmpty(connection.Rule) ? route : $"{connection.Rule} · {connection.RulePayload}";
+        var ruleEntry = ruleDeltas.GetValueOrDefault(ruleKey);
+        ruleDeltas[ruleKey] = (ruleEntry.Down + downDelta, ruleEntry.Up + upDelta, ruleEntry.Count + 1);
         rows.Add(new ConnectionRow(connection.Id, host, connection.Owner?.Name ?? "unknown",
             connection.Ingress == ProxyIngress.Tun ? "tun" : "proxy", route,
-            connection.Total.ReceivedBytes, connection.Total.SentBytes, connection.Started.ToLocalTime()));
+            connection.Total.ReceivedBytes, connection.Total.SentBytes, connection.Started.ToLocalTime(),
+            string.IsNullOrEmpty(connection.Rule) ? "" : $"{connection.Rule} · {connection.RulePayload}"));
     }
 
     var liveIds = observation.Connections.Select(item => item.Id).ToHashSet();
@@ -157,6 +163,14 @@ async Task PollOnceAsync()
         var entry = routeTotals.GetValueOrDefault(route);
         routeTotals[route] = (entry.Down + delta.Down, entry.Up + delta.Up, entry.Count + delta.Count);
         recorder.Add("proxy-routes", HistoryLayer.Domain, route, route, new TrafficVolume(delta.Down, delta.Up));
+    }
+
+    foreach (var (ruleKey, delta) in ruleDeltas)
+    {
+        var parts = ruleKey.Split(" · ", 2);
+        var entry = ruleTotals.GetValueOrDefault(ruleKey);
+        ruleTotals[ruleKey] = (parts[0], parts.Length > 1 ? parts[1] : "", entry.Down + delta.Down, entry.Up + delta.Up, entry.Count + delta.Count);
+        recorder.Add("proxy-rules", HistoryLayer.Domain, ruleKey, ruleKey, new TrafficVolume(delta.Down, delta.Up));
     }
 
     if (appSource is { } applicationSource && applicationSource.Read() is { } applicationSnapshot)
@@ -207,7 +221,9 @@ async Task PollOnceAsync()
         rows.OrderByDescending(row => row.Down + row.Up).ToArray(),
         captureState,
         appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(),
-        observation.Connections.Count);
+        observation.Connections.Count,
+        ruleTotals.Values.OrderByDescending(item => item.Down + item.Up).Take(12)
+            .Select(item => new RuleStat($"{item.Rule} · {item.Payload}", item.Down, item.Up, item.Count)).ToArray());
 }
 
 async Task<ProxyReadout> ReadProxyAsync()
@@ -368,13 +384,14 @@ app.MapGet("/api/history/report", (string stream, int days) =>
 
 app.Run();
 
-record ConnectionRow(Guid Id, string Host, string App, string Network, string Route, ulong Down, ulong Up, DateTimeOffset Started);
+record ConnectionRow(Guid Id, string Host, string App, string Network, string Route, ulong Down, ulong Up, DateTimeOffset Started, string Rule);
 record LiveStats(string State, string Version, int ErrorCode, ulong Down, ulong Up, ulong SessionDown, ulong SessionUp, double SpeedDown, double SpeedUp,
     double[] SpeedSamples, HostStat[] Hosts, RouteStat[] Routes, ConnectionRow[] Connections,
-    string CaptureState, AppStat[] Apps, int Active);
+    string CaptureState, AppStat[] Apps, int Active, RuleStat[] Rules);
 record HostStat(string Host, ulong Down, ulong Up, uint Count);
 record RouteStat(string Route, ulong Down, ulong Up, uint Count);
 record AppStat(string App, ulong Bytes);
+record RuleStat(string Label, ulong Down, ulong Up, uint Count);
 
 
 

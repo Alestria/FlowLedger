@@ -98,6 +98,7 @@ main { padding: 12px 36px 30px; display: flex; flex-direction: column; gap: 18px
 .bar-value { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
 .num-down { color: var(--down); }
 .num-up { color: var(--up); }
+.rule-cell { color: var(--muted); font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tab-row { float: right; display: inline-flex; gap: 6px; }
 .tab {

@@ -46,6 +46,19 @@ public sealed class ClashProxyTests
     }
 
     [TestMethod]
+    public void ConfirmedRuleAndPayloadAreCapturedPerConnection()
+    {
+        var parsed = ClashApiParser.Parse(Encoding.UTF8.GetBytes(Fixture.Replace("\"chains\":[\"synthetic-node\"", "\"rule\":\"DomainSuffix\",\"rulePayload\":\"example.com\",\"chains\":[\"synthetic-node\"", StringComparison.Ordinal)));
+        var connection = parsed.Connections.Single();
+        Assert.AreEqual("DomainSuffix", connection.Rule);
+        Assert.AreEqual("example.com", connection.RulePayload);
+
+        var withoutRule = ClashApiParser.Parse(Encoding.UTF8.GetBytes(Fixture));
+        Assert.IsEmpty(withoutRule.Connections.Single().Rule);
+        Assert.IsEmpty(withoutRule.Connections.Single().RulePayload);
+    }
+
+    [TestMethod]
     [DataRow("http://example.com:9090")]
     [DataRow("http://127.0.0.1:9090/path")]
     [DataRow("http://user:password@127.0.0.1:9090")]

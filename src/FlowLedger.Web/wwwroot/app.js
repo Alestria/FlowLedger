@@ -87,6 +87,7 @@ function renderConnections(d) {
     <td title="${esc(r.id)}">${esc(r.host)}</td>
     <td title="${esc(r.app)}">${esc(displayName(r.app))}</td>
     <td><span class="route-chip route-${esc(r.route)}">${esc(r.route)}</span></td>
+    <td class="rule-cell" title="${esc(r.rule)}">${esc(r.rule || "—")}</td>
     <td>${esc(r.network)}</td>
     <td class="num">${fmtBytes(r.down)}</td>
     <td class="num">${fmtBytes(r.up)}</td>
@@ -246,6 +247,7 @@ async function refresh() {
     renderStatus(d);
     renderMetrics(d);
     renderBars("host-list", d.hosts);
+    renderBars("rule-list", (d.rules || []).map((r) => ({ host: r.label, down: r.down, up: r.up, count: r.count })));
     renderBars("route-list", d.routes);
     renderBars("app-list", (d.apps || []).map((a) => ({ host: displayName(a.app), down: a.bytes, up: 0 })));
     renderConnections(d);
