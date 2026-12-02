@@ -239,7 +239,7 @@ public sealed class WindowsApplicationTrafficSource : IApplicationTrafficSource
         // Never request command lines, SIDs, full user paths, destinations or packet payloads.
         var name = data.KernelImageFileName.Replace('/', '\\').Split('\\').Last();
         if (!rundown) { ssh?.Close(data.ProcessID); }
-        ledger.ProcessStarted(data.ProcessID, Qpc(data), name, data.UniqueProcessKey, rundown);
+        ledger.ProcessStarted(data.ProcessID, Qpc(data), name, data.UniqueProcessKey, rundown, unchecked((int)data.ParentID));
     });
 
     private void OnNetwork(TraceEvent data, NetworkTransport transport, bool received) => WithLedger(() =>

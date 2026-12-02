@@ -162,6 +162,27 @@ async Task PollOnceAsync()
     if (appSource is { } applicationSource && applicationSource.Read() is { } applicationSnapshot)
     {
         captureState = applicationSnapshot.State.ToString();
+
+        // Task-manager style grouping: roll helper children (webviews, browser subprocesses)
+        // up to their nearest live ancestor so one application appears as one row.
+        var byPid = new Dictionary<int, (string Name, int ParentPid)>();
+        foreach (var process in applicationSnapshot.Ledger.Processes.OrderByDescending(item => item.FirstSeenQpc))
+        {
+            byPid.TryAdd(process.ProcessId, (process.Name, process.ParentPid));
+        }
+
+        string RootName(int pid)
+        {
+            var current = pid;
+            for (var hop = 0; hop < 16 && byPid.TryGetValue(current, out var entry); hop++)
+            {
+                if (entry.ParentPid == 0 || !byPid.ContainsKey(entry.ParentPid)) { return entry.Name; }
+                current = entry.ParentPid;
+            }
+
+            return byPid.GetValueOrDefault(pid).Name;
+        }
+
         var appCurrent = new List<(string Key, string Label, TrafficVolume Cumulative)>();
         foreach (var process in applicationSnapshot.Ledger.Processes)
         {
@@ -169,8 +190,9 @@ async Task PollOnceAsync()
                 + process.Traffic.Tcp6.ReceivedBytes + process.Traffic.Tcp6.SentBytes
                 + process.Traffic.Udp4.ReceivedBytes + process.Traffic.Udp4.SentBytes
                 + process.Traffic.Udp6.ReceivedBytes + process.Traffic.Udp6.SentBytes;
-            appTotals[process.Name] = total;
-            appCurrent.Add(($"{process.ProcessId}:{process.FirstSeenQpc}", process.Name, new TrafficVolume(total, 0)));
+            var group = RootName(process.ProcessId);
+            appTotals[group] = appTotals.GetValueOrDefault(group) + total;
+            appCurrent.Add((group, group, new TrafficVolume(appTotals[group], 0)));
         }
 
         recorder.AddTotal("applications", HistoryLayer.Application, appCurrent);

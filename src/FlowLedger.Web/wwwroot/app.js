@@ -20,6 +20,19 @@ function esc(s) {
   }[ch]));
 }
 
+const APP_ALIASES = {
+  msedge: "Microsoft Edge", msedgewebview2: "嵌入式 Web 内核", chrome: "Google Chrome",
+  firefox: "Firefox", explorer: "Windows 资源管理器", wechatappex: "微信（小程序）",
+  weixin: "微信", wechat: "微信", qq: "QQ", dingtalk: "钉钉", feishu: "飞书",
+  code: "VS Code", steam: "Steam", telegram: "Telegram", discord: "Discord",
+  onedrive: "OneDrive", baidu_netdisk: "百度网盘", cloudmusic: "网易云音乐",
+};
+
+function displayName(name) {
+  const n = String(name || "").toLowerCase().replace(/\.exe$/, "");
+  return APP_ALIASES[n] || name;
+}
+
 let lastData = null;
 
 function renderStatus(d) {
@@ -72,7 +85,7 @@ function renderConnections(d) {
   if (!rows.length) { body.innerHTML = '<tr><td colspan="6" class="empty">暂无活动连接数据</td></tr>'; return; }
   body.innerHTML = rows.map((r) => `<tr>
     <td title="${esc(r.id)}">${esc(r.host)}</td>
-    <td>${esc(r.app)}</td>
+    <td title="${esc(r.app)}">${esc(displayName(r.app))}</td>
     <td><span class="route-chip route-${esc(r.route)}">${esc(r.route)}</span></td>
     <td>${esc(r.network)}</td>
     <td class="num">${fmtBytes(r.down)}</td>
@@ -234,7 +247,7 @@ async function refresh() {
     renderMetrics(d);
     renderBars("host-list", d.hosts);
     renderBars("route-list", d.routes);
-    renderBars("app-list", (d.apps || []).map((a) => ({ host: a.app, down: a.bytes, up: 0 })));
+    renderBars("app-list", (d.apps || []).map((a) => ({ host: displayName(a.app), down: a.bytes, up: 0 })));
     renderConnections(d);
     drawChart(d);
   } catch (e) {
