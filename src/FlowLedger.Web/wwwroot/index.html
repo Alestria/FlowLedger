@@ -65,6 +65,19 @@
     </div>
 
     <section class="card">
+      <div class="card-title">历史统计 <span class="hint">本地 SQLite · 近 7 天</span>
+        <span class="tab-row" id="history-tabs">
+          <button class="tab active" data-stream="proxy-hosts">域名</button>
+          <button class="tab" data-stream="applications">应用</button>
+          <button class="tab" data-stream="proxy-routes">出站</button>
+        </span>
+      </div>
+      <canvas id="history-chart" height="140"></canvas>
+      <div class="card-title" style="margin-top:18px">区间合计 <span class="hint">按实体</span></div>
+      <div id="history-top" class="bar-list"><div class="empty">暂无历史数据（持续运行即自动累积）</div></div>
+    </section>
+
+    <section class="card">
       <div class="card-title">活动连接</div>
       <div class="table-wrap">
         <table>

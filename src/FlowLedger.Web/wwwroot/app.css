@@ -95,6 +95,13 @@ main { padding: 12px 36px 30px; display: flex; flex-direction: column; gap: 18px
 .bar-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width 0.4s; }
 .bar-value { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
 
+.tab-row { float: right; display: inline-flex; gap: 6px; }
+.tab {
+  border: 1px solid var(--border); background: transparent; color: var(--muted);
+  border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer;
+}
+.tab.active { background: rgba(108, 140, 255, 0.16); color: var(--accent); border-color: var(--accent); }
+
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th { text-align: left; color: var(--muted); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }

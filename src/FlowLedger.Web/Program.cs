@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
+using FlowLedger.Application.History;
 using FlowLedger.Application.Monitoring;
 using FlowLedger.Application.Proxy;
+using FlowLedger.Domain.Accounting;
 using FlowLedger.Domain.Proxy;
 using FlowLedger.Infrastructure.Windows.History;
 using FlowLedger.Infrastructure.Windows.Monitoring;
 using FlowLedger.Infrastructure.Windows.Proxy;
+using FlowLedger.Web;
 
 // FlowLedger local dashboard host. Loopback only; the controller secret is supplied
 // locally (env var or UI) and kept in memory, never persisted. ETW starts only when
@@ -31,6 +34,9 @@ if (appSource is { } applicationSource && applicationSource.Read().State == Appl
 {
     Console.WriteLine("ETW application capture running.");
 }
+
+var recorder = new HistoryRecorder(new SqliteHistoryStore(SqliteHistoryStore.DefaultPath));
+var previousAppTotals = new Dictionary<string, ulong>();
 
 var connectionTotals = new Dictionary<Guid, (DateTimeOffset Started, ulong Down, ulong Up)>();
 var hostTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
@@ -130,17 +136,20 @@ async Task PollOnceAsync()
     {
         var entry = hostTotals.GetValueOrDefault(host);
         hostTotals[host] = (entry.Down + delta.Down, entry.Up + delta.Up, entry.Count + delta.Count);
+        recorder.Add("proxy-hosts", HistoryLayer.Domain, host, host, new TrafficVolume(delta.Down, delta.Up));
     }
 
     foreach (var (route, delta) in routeDeltas)
     {
         var entry = routeTotals.GetValueOrDefault(route);
         routeTotals[route] = (entry.Down + delta.Down, entry.Up + delta.Up, entry.Count + delta.Count);
+        recorder.Add("proxy-routes", HistoryLayer.Domain, route, route, new TrafficVolume(delta.Down, delta.Up));
     }
 
     if (appSource is { } applicationSource && applicationSource.Read() is { } applicationSnapshot)
     {
         captureState = applicationSnapshot.State.ToString();
+        var appCurrent = new List<(string Key, string Label, TrafficVolume Cumulative)>();
         foreach (var process in applicationSnapshot.Ledger.Processes)
         {
             var total = process.Traffic.Tcp4.ReceivedBytes + process.Traffic.Tcp4.SentBytes
@@ -148,7 +157,10 @@ async Task PollOnceAsync()
                 + process.Traffic.Udp4.ReceivedBytes + process.Traffic.Udp4.SentBytes
                 + process.Traffic.Udp6.ReceivedBytes + process.Traffic.Udp6.SentBytes;
             appTotals[process.Name] = total;
+            appCurrent.Add(($"{process.ProcessId}:{process.FirstSeenQpc}", process.Name, new TrafficVolume(total, 0)));
         }
+
+        recorder.AddTotal("applications", HistoryLayer.Application, appCurrent);
     }
 
     latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, nowDown, nowUp, sessionDown, sessionUp,
@@ -181,6 +193,16 @@ _ = Task.Run(async () =>
         try { await PollOnceAsync(); }
         catch { /* keep polling; state surfaces in the UI */ }
         await Task.Delay(2000);
+    }
+});
+
+_ = Task.Run(async () =>
+{
+    while (true)
+    {
+        try { await recorder.FlushAsync(); }
+        catch { /* storage failures retry on the next flush */ }
+        await Task.Delay(TimeSpan.FromSeconds(15));
     }
 });
 
@@ -250,7 +272,7 @@ app.MapPost("/api/config", async (HttpContext context) =>
     return Results.Json(new { ok = true }, jsonOptions);
 });
 
-app.MapGet("/api/history", () =>
+app.MapGet("/api/history/streams", () =>
 {
     try
     {
@@ -267,6 +289,45 @@ app.MapGet("/api/history", () =>
     catch
     {
         return Results.Json(new { exists = false, streams = Array.Empty<object>() }, jsonOptions);
+    }
+});
+
+app.MapGet("/api/history/report", (string stream, int days) =>
+{
+    if (!OperatingSystem.IsWindows() || !File.Exists(SqliteHistoryStore.DefaultPath)) { return Results.Json(new { exists = false }, jsonOptions); }
+    var boundedDays = Math.Clamp(days is 0 ? 7 : days, 1, 90);
+    try
+    {
+        var store = new SqliteHistoryStore(SqliteHistoryStore.DefaultPath);
+        store.Initialize();
+        var untilUtc = DateTimeOffset.Now;
+        var fromUtc = untilUtc.AddDays(-boundedDays);
+        var query = new HistoryQuery(stream, fromUtc, untilUtc, GroupByLabel: true);
+        var readout = store.Read(query);
+        var zone = TimeZoneInfo.Local;
+        var dayRows = new Dictionary<DateOnly, (ulong Down, ulong Up)>();
+        var entityRows = new Dictionary<string, (string Label, ulong Down, ulong Up)>();
+        foreach (var fact in readout.Facts)
+        {
+            var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(fact.CapturedAt, zone).DateTime);
+            var dayEntry = dayRows.GetValueOrDefault(day);
+            dayRows[day] = (dayEntry.Down + fact.Traffic.ReceivedBytes, dayEntry.Up + fact.Traffic.SentBytes);
+            var entity = entityRows.GetValueOrDefault(fact.Label);
+            entityRows[fact.Label] = (fact.Label, entity.Down + fact.Traffic.ReceivedBytes, entity.Up + fact.Traffic.SentBytes);
+        }
+
+        return Results.Json(new
+        {
+            exists = true,
+            stream,
+            days = dayRows.OrderBy(item => item.Key).Select(item => new { date = item.Key.ToString("MM-dd"), down = item.Value.Down, up = item.Value.Up }).ToArray(),
+            top = entityRows.Values.OrderByDescending(item => item.Down + item.Up).Take(10)
+                .Select(item => new { label = item.Label, down = item.Down, up = item.Up }).ToArray(),
+        }, jsonOptions);
+    }
+    catch
+    {
+        return Results.Json(new { exists = false }, jsonOptions);
     }
 });
 

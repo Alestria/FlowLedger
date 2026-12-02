@@ -127,6 +127,63 @@ async function loadSettings() {
   $("cfg-port").value = 7897;
 }
 
+let historyStream = "proxy-hosts";
+
+async function loadHistory() {
+  try {
+    const r = await (await fetch(`/api/history/report?stream=${encodeURIComponent(historyStream)}&days=7`)).json();
+    drawHistoryChart(r);
+    renderHistoryTop(r);
+  } catch {}
+}
+
+function drawHistoryChart(report) {
+  const canvas = $("history-chart");
+  const ratio = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = 140;
+  canvas.width = w * ratio; canvas.height = h * ratio;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  ctx.clearRect(0, 0, w, h);
+  const days = report.days || [];
+  if (!days.length) {
+    ctx.fillStyle = "#8b93a7"; ctx.font = "12px Segoe UI";
+    ctx.fillText("近 7 天暂无数据 · 仪表盘持续运行后自动累积", 8, 20);
+    return;
+  }
+  const maxV = Math.max(...days.map((x) => x.down + x.up), 1);
+  const gap = 8, bw = Math.max(10, (w - gap * (days.length + 1)) / days.length);
+  days.forEach((d, i) => {
+    const total = d.down + d.up;
+    const bh = Math.max(2, (total / maxV) * (h - 34));
+    const x = gap + i * (bw + gap);
+    const downH = total > 0 ? bh * (d.down / total) : 0;
+    ctx.fillStyle = "#4f9cf9";
+    ctx.fillRect(x, h - 20 - downH, bw, downH);
+    ctx.fillStyle = "#4fd6be";
+    ctx.fillRect(x, h - 20 - bh, bw, bh - downH);
+    ctx.fillStyle = "#8b93a7"; ctx.font = "10px Segoe UI"; ctx.textAlign = "center";
+    ctx.fillText(d.date, x + bw / 2, h - 6);
+    ctx.fillText(fmtBytes(total), x + bw / 2, h - 24 - bh);
+    ctx.textAlign = "left";
+  });
+}
+
+function renderHistoryTop(report) {
+  const el = $("history-top");
+  const rows = report.top || [];
+  if (!rows.length) { el.innerHTML = '<div class="empty">暂无历史数据（持续运行即自动累积）</div>'; return; }
+  const max = Math.max(...rows.map((r) => r.down + r.up), 1);
+  el.innerHTML = rows.map((r) => {
+    const pct = Math.max(2, ((r.down + r.up) / max) * 100);
+    return `<div class="bar-row">
+      <div class="bar-name" title="${esc(r.label)}">${esc(r.label)}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+      <div class="bar-value">${fmtBytes(r.down + r.up)}</div>
+    </div>`;
+  }).join("");
+}
+
 async function init() {
   await loadSettings();
   // Push saved config to server on boot.
@@ -145,6 +202,17 @@ async function init() {
     await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config) });
     $("modal").classList.add("hidden");
   };
+
+  document.querySelectorAll("#history-tabs .tab").forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll("#history-tabs .tab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      historyStream = btn.dataset.stream;
+      loadHistory();
+    };
+  });
+  loadHistory();
+  setInterval(loadHistory, 60000);
 
   setInterval(refresh, 2000);
   refresh();

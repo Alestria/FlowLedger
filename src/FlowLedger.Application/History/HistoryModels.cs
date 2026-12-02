@@ -2,7 +2,7 @@ using FlowLedger.Domain.Accounting;
 
 namespace FlowLedger.Application.History;
 
-public enum HistoryLayer { Interface, Wifi, Application, ProxyCore, ProxyConnection, Ssh }
+public enum HistoryLayer { Interface, Wifi, Application, ProxyCore, ProxyConnection, Ssh, Domain }
 public sealed record HistoryEntry(string Key, string Label, TrafficVolume Total);
 public sealed record HistoryFrame(Guid Id, Guid Epoch, string Stream, HistoryLayer Layer, long Sequence,
     DateTimeOffset StartedAt, DateTimeOffset CapturedAt, TrafficVolume? Observed,
