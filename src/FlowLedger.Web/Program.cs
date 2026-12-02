@@ -15,12 +15,15 @@ using FlowLedger.Web;
 // locally (env var or UI) and kept in memory, never persisted. ETW starts only when
 // the process is elevated; without elevation the dashboard still shows Clash data.
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory,
+    WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot"),
+});
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
-// The dashboard must serve its own assets no matter which working directory launched it.
-builder.WebHost.UseContentRoot(AppContext.BaseDirectory);
-builder.WebHost.UseWebRoot(Path.Combine(AppContext.BaseDirectory, "wwwroot"));
+// Content/Web roots are pinned to the executable directory above so any launcher CWD works.
 builder.WebHost.UseUrls("http://127.0.0.1:8940");
 var app = builder.Build();
 app.Use((context, next) =>
