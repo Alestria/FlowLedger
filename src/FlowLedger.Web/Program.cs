@@ -18,6 +18,9 @@ using FlowLedger.Web;
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
+// The dashboard must serve its own assets no matter which working directory launched it.
+builder.WebHost.UseContentRoot(AppContext.BaseDirectory);
+builder.WebHost.UseWebRoot(Path.Combine(AppContext.BaseDirectory, "wwwroot"));
 builder.WebHost.UseUrls("http://127.0.0.1:8940");
 var app = builder.Build();
 app.Use((context, next) =>
@@ -29,9 +32,46 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 
 var gate = new SemaphoreSlim(1, 1);
-string controller = Environment.GetEnvironmentVariable("FLOWLEDGER_CONTROLLER") ?? "http://127.0.0.1:9097";
-string secret = Environment.GetEnvironmentVariable("FLOWLEDGER_CONTROLLER_SECRET") ?? "";
-int proxyPort = int.TryParse(Environment.GetEnvironmentVariable("FLOWLEDGER_PROXY_PORT"), out var configuredPort) ? configuredPort : 7897;
+var configPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowLedger", "web-config.json");
+
+// Precedence: explicit env var > persisted local file > defaults. The secret never leaves this machine.
+string ReadInitial(ControllerSetting name, string fallback) => name switch
+{
+    ControllerSetting.Controller when Environment.GetEnvironmentVariable("FLOWLEDGER_CONTROLLER") is { Length: > 0 } env => env,
+    ControllerSetting.Secret when Environment.GetEnvironmentVariable("FLOWLEDGER_CONTROLLER_SECRET") is { Length: > 0 } env => env,
+    ControllerSetting.Port when int.TryParse(Environment.GetEnvironmentVariable("FLOWLEDGER_PROXY_PORT"), out var envPort) => envPort.ToString(),
+    _ => fallback,
+};
+
+string controller = ReadInitial(ControllerSetting.Controller, "http://127.0.0.1:9097");
+string secret = ReadInitial(ControllerSetting.Secret, "");
+int proxyPort = int.TryParse(ReadInitial(ControllerSetting.Port, "7897"), out var configuredPort) ? configuredPort : 7897;
+try
+{
+    if (File.Exists(configPath))
+    {
+        using var persisted = System.Text.Json.JsonDocument.Parse(File.ReadAllText(configPath));
+        var root = persisted.RootElement;
+        if (Environment.GetEnvironmentVariable("FLOWLEDGER_CONTROLLER") is not { Length: > 0 } &&
+            root.TryGetProperty("controller", out var persistedController) && persistedController.GetString() is { Length: > 0 } persistedValue)
+        {
+            controller = persistedValue;
+        }
+
+        if (Environment.GetEnvironmentVariable("FLOWLEDGER_CONTROLLER_SECRET") is not { Length: > 0 } &&
+            root.TryGetProperty("secret", out var persistedSecret))
+        {
+            secret = persistedSecret.GetString() ?? "";
+        }
+
+        if (Environment.GetEnvironmentVariable("FLOWLEDGER_PROXY_PORT") is not { Length: > 0 } &&
+            root.TryGetProperty("port", out var persistedPort) && persistedPort.TryGetInt32(out var persistedPortValue) && persistedPortValue is > 0 and <= 65535)
+        {
+            proxyPort = persistedPortValue;
+        }
+    }
+}
+catch { /* malformed local file falls back to defaults; the UI can still correct it */ }
 
 ClashProxySource? proxySource = null;
 IApplicationTrafficSource? appSource = OperatingSystem.IsWindows() ? new WindowsApplicationTrafficSource() : null;
@@ -369,6 +409,12 @@ app.MapPost("/api/config", async (HttpContext context) =>
         controller = newController; secret = newSecret; proxyPort = newPort;
         logMonitor.Restart(controller, secret);
         ResetSession();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
+            File.WriteAllText(configPath, System.Text.Json.JsonSerializer.Serialize(new { controller, secret, port = proxyPort }, jsonOptions));
+        }
+        catch { /* persistence is best-effort; the running session keeps working */ }
     }
     finally { gate.Release(); }
     return Results.Json(new { ok = true }, jsonOptions);
@@ -459,3 +505,5 @@ record RuleStat(string Label, ulong Down, ulong Up, uint Count);
 
 
 
+
+enum ControllerSetting { Controller, Secret, Port }
