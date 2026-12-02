@@ -41,9 +41,11 @@ if (appSource is { } applicationSource && applicationSource.Read().State == Appl
 }
 
 var recorder = new HistoryRecorder(new SqliteHistoryStore(SqliteHistoryStore.DefaultPath));
+var eventStore = new ConnectionEventStore(ConnectionEventStore.DefaultPath);
 var previousAppTotals = new Dictionary<string, ulong>();
 
 var connectionTotals = new Dictionary<Guid, (DateTimeOffset Started, ulong Down, ulong Up)>();
+var eventRecorded = new Dictionary<Guid, (ulong Down, ulong Up, string Host, string App, string Route, string Rule)>();
 var hostTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var routeTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var ruleTotals = new Dictionary<string, (string Rule, string Payload, ulong Down, ulong Up, uint Count)>();
@@ -64,6 +66,7 @@ int pollCount = 0;
 void ResetSession()
 {
     connectionTotals.Clear();
+    eventRecorded.Clear();
     hostTotals.Clear();
     routeTotals.Clear();
     sessionDown = sessionUp = 0;
@@ -100,6 +103,7 @@ async Task PollOnceAsync()
     var hostDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
     var routeDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
     var ruleDeltas = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
+    var events = new List<ConnectionEvent>();
     var rows = new List<ConnectionRow>();
     foreach (var connection in observation.Connections)
     {
@@ -113,13 +117,16 @@ async Task PollOnceAsync()
         upDeltaSum += upDelta;
         if (downDelta == 0 && upDelta == 0 && previous.Started == default) { continue; }
 
-        var host = string.IsNullOrEmpty(connection.Host) ? "ip:" + connection.Id.ToString("N")[..6] : connection.Host;
+        var host = !string.IsNullOrEmpty(connection.Host) ? connection.Host
+            : !string.IsNullOrEmpty(connection.Destination) ? connection.Destination : "unknown";
         var route = connection.Route switch
         {
             ProxyRoute.CoreDirect => "DIRECT",
             ProxyRoute.CoreProxy => "PROXY",
             _ => "UNKNOWN",
         };
+        var rawApp = connection.Owner?.Name ?? "unknown";
+        var ruleLabel = string.IsNullOrEmpty(connection.Rule) ? route : $"{connection.Rule} · {connection.RulePayload}";
         var hostEntry = hostDeltas.GetValueOrDefault(host);
         hostDeltas[host] = (hostEntry.Down + downDelta, hostEntry.Up + upDelta, hostEntry.Count + 1);
         var routeEntry = routeDeltas.GetValueOrDefault(route);
@@ -127,14 +134,38 @@ async Task PollOnceAsync()
         var ruleKey = string.IsNullOrEmpty(connection.Rule) ? route : $"{connection.Rule} · {connection.RulePayload}";
         var ruleEntry = ruleDeltas.GetValueOrDefault(ruleKey);
         ruleDeltas[ruleKey] = (ruleEntry.Down + downDelta, ruleEntry.Up + upDelta, ruleEntry.Count + 1);
-        rows.Add(new ConnectionRow(connection.Id, host, connection.Owner?.Name ?? "unknown",
+        if (downDelta > 0 || upDelta > 0)
+        {
+            events.Add(new ConnectionEvent(DateTimeOffset.Now, host, rawApp, route, ruleLabel, downDelta, upDelta));
+            eventRecorded[connection.Id] = (connection.Total.ReceivedBytes, connection.Total.SentBytes, host, rawApp, route, ruleLabel);
+        }
+
+        rows.Add(new ConnectionRow(connection.Id, host, rawApp,
             connection.Ingress == ProxyIngress.Tun ? "tun" : "proxy", route,
             connection.Total.ReceivedBytes, connection.Total.SentBytes, connection.Started.ToLocalTime(),
             string.IsNullOrEmpty(connection.Rule) ? "" : $"{connection.Rule} · {connection.RulePayload}"));
     }
 
     var liveIds = observation.Connections.Select(item => item.Id).ToHashSet();
-    foreach (var stale in connectionTotals.Keys.Where(id => !liveIds.Contains(id)).ToList()) { connectionTotals.Remove(stale); }
+    var closingEvents = new List<ConnectionEvent>();
+    foreach (var stale in connectionTotals.Keys.Where(id => !liveIds.Contains(id)).ToList())
+    {
+        var final = connectionTotals[stale];
+        if (eventRecorded.TryGetValue(stale, out var recorded))
+        {
+            var downRest = final.Down >= recorded.Down ? final.Down - recorded.Down : 0;
+            var upRest = final.Up >= recorded.Up ? final.Up - recorded.Up : 0;
+            if (downRest > 0 || upRest > 0)
+            {
+                closingEvents.Add(new ConnectionEvent(DateTimeOffset.Now, recorded.Host, recorded.App, recorded.Route, recorded.Rule, downRest, upRest));
+            }
+        }
+
+        connectionTotals.Remove(stale);
+        eventRecorded.Remove(stale);
+    }
+    if (closingEvents.Count > 0) { await eventStore.InsertAsync(closingEvents); }
+    if (events.Count > 0) { await eventStore.InsertAsync(events); }
 
     if (seconds > 0.2)
     {
@@ -257,6 +288,16 @@ _ = Task.Run(async () =>
     }
 });
 
+_ = Task.Run(async () =>
+{
+    while (true)
+    {
+        try { await eventStore.PruneAsync(); }
+        catch { /* pruning retries on the next cycle */ }
+        await Task.Delay(TimeSpan.FromHours(6));
+    }
+});
+
 var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
 app.MapGet("/api/live", () => Results.Json(latest, jsonOptions));
@@ -321,6 +362,18 @@ app.MapPost("/api/config", async (HttpContext context) =>
     }
     finally { gate.Release(); }
     return Results.Json(new { ok = true }, jsonOptions);
+});
+
+app.MapGet("/api/drill/domain", async (string name) =>
+{
+    var (apps, recent, down, up, count) = await eventStore.QueryDomainAsync(name);
+    return Results.Json(new { name, count, down, up, apps, recent }, jsonOptions);
+});
+
+app.MapGet("/api/drill/app", async (string name) =>
+{
+    var (hosts, recent, down, up, count) = await eventStore.QueryAppAsync(name);
+    return Results.Json(new { name, count, down, up, hosts, recent }, jsonOptions);
 });
 
 app.MapGet("/api/history/streams", () =>

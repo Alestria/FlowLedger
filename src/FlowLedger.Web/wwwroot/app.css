@@ -138,6 +138,13 @@ tr:hover td { background: rgba(108, 140, 255, 0.05); }
 }
 .modal input:focus { border-color: var(--accent); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.modal.wide { width: 680px; max-width: 92vw; max-height: 84vh; overflow-y: auto; }
+.drill-summary { display: flex; gap: 18px; color: var(--muted); font-size: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.drill-summary b { color: var(--text); font-variant-numeric: tabular-nums; }
+.drill-table-title { font-size: 13px; font-weight: 600; margin: 16px 0 8px; }
+.clickable { cursor: pointer; }
+.clickable:hover td { background: rgba(108, 140, 255, 0.09); }
+.clickable:hover.bar-name { color: var(--accent); }
 
 footer { text-align: center; color: var(--muted); font-size: 11px; padding: 14px 0 22px; }
 

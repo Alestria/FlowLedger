@@ -6,7 +6,7 @@ public enum ProxyIngress { Unknown, ExplicitProxy, Tun }
 public enum ProxyRoute { Unknown, CoreDirect, CoreProxy }
 public sealed record ProxyProcess(int ProcessId, long StartTicks, string Name);
 public sealed record ProxyConnectionSample(Guid Id, DateTimeOffset Started, TrafficVolume Total,
-    ProxyProcess? Owner, ProxyIngress Ingress, ProxyRoute Route, string Host = "", string Rule = "", string RulePayload = "");
+    ProxyProcess? Owner, ProxyIngress Ingress, ProxyRoute Route, string Host = "", string Rule = "", string RulePayload = "", string Destination = "");
 public sealed record ProxyObservation(Guid CoreEpoch, DateTimeOffset Timestamp, TimeSpan MonotonicTime,
     TrafficVolume CoreTotal, IReadOnlyList<ProxyConnectionSample> Connections);
 public sealed record ProxyUsageRow(ProxyProcess? Owner, ProxyIngress Ingress, ProxyRoute Route, TrafficVolume Traffic);

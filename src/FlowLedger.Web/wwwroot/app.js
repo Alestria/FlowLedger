@@ -56,7 +56,7 @@ function renderMetrics(d) {
   $("session-total").textContent = fmtBytes((d.sessionDown || 0) + (d.sessionUp || 0));
 }
 
-function renderBars(containerId, rows) {
+function renderBars(containerId, rows, drillKind) {
   const el = $(containerId);
   if (!rows || !rows.length) { el.innerHTML = '<div class="empty">等待数据…</div>'; return; }
   const max = Math.max(...rows.map((r) => r.down + r.up), 1);
@@ -64,8 +64,10 @@ function renderBars(containerId, rows) {
     const total = r.down + r.up;
     const pct = Math.max(2, (total / max) * 100);
     const downShare = total > 0 ? (r.down / total) * 100 : 0;
+    const key = r.host || r.route || r.app;
+    const click = drillKind ? ` class="clickable bar-name" data-kind="${drillKind}" data-key="${esc(key)}" title="点击查看下钻分析"` : ' class="bar-name"';
     return `<div class="bar-row">
-      <div class="bar-name" title="${esc(r.host || r.route || r.app)}">${esc(r.host || r.route || r.app)}</div>
+      <div${click}>${esc(drillKind ? displayName(key) : key)}</div>
       <div class="bar-track">
         <div class="bar-fill" style="width:${pct}%">
           <div class="bar-down" style="width:${downShare}%"></div>
@@ -77,21 +79,27 @@ function renderBars(containerId, rows) {
       <div class="bar-value">${r.count != null ? r.count + " 次" : ""}</div>
     </div>`;
   }).join("");
+  el.querySelectorAll(".clickable").forEach((node) => {
+    node.onclick = () => openDrill(node.dataset.kind, node.dataset.key);
+  });
 }
 
 function renderConnections(d) {
   const body = $("conn-body");
   const rows = d.connections || [];
   if (!rows.length) { body.innerHTML = '<tr><td colspan="6" class="empty">暂无活动连接数据</td></tr>'; return; }
-  body.innerHTML = rows.map((r) => `<tr>
-    <td title="${esc(r.id)}">${esc(r.host)}</td>
-    <td title="${esc(r.app)}">${esc(displayName(r.app))}</td>
+  body.innerHTML = rows.map((r) => `<tr class="clickable" data-cell="host" data-key="${esc(r.host)}">
+    <td class="clickable-host" data-cell="host" data-key="${esc(r.host)}">${esc(r.host)}</td>
+    <td class="clickable" data-cell="app" data-key="${esc(r.app)}" title="${esc(r.app)}">${esc(displayName(r.app))}</td>
     <td><span class="route-chip route-${esc(r.route)}">${esc(r.route)}</span></td>
     <td class="rule-cell" title="${esc(r.rule)}">${esc(r.rule || "—")}</td>
     <td>${esc(r.network)}</td>
     <td class="num">${fmtBytes(r.down)}</td>
     <td class="num">${fmtBytes(r.up)}</td>
   </tr>`).join("");
+  body.querySelectorAll(".clickable").forEach((node) => {
+    node.onclick = () => openDrill(node.dataset.cell === "app" ? "app" : "domain", node.dataset.key);
+  });
 }
 
 function drawChart(d) {
@@ -206,6 +214,36 @@ function renderHistoryTop(report) {
   }).join("");
 }
 
+async function openDrill(kind, key) {
+  $("drill").classList.remove("hidden");
+  $("drill-title").textContent = kind === "domain" ? `域名分析 · ${key}` : `应用分析 · ${displayName(key)}`;
+  $("drill-summary").innerHTML = "加载中…";
+  $("drill-tables").innerHTML = "";
+  try {
+    const r = await (await fetch(`/api/drill/${kind}?name=${encodeURIComponent(key)}`)).json();
+    $("drill-summary").innerHTML = `
+      <span>连接 <b>${r.count ?? 0}</b> 次</span>
+      <span>下载 <b>${fmtBytes(r.down)}</b></span>
+      <span>上传 <b>${fmtBytes(r.up)}</b></span>`;
+    const tables = [];
+    if (kind === "domain") {
+      tables.push(`<div class="drill-table-title">访问过该域名的应用</div><table><thead><tr><th>应用</th><th class="num">次数</th><th class="num">下载</th><th class="num">上传</th><th>最近访问</th></tr></thead><tbody>${
+        (r.apps || []).map((a) => `<tr class="clickable" data-cell="app" data-key="${esc(a.app)}"><td>${esc(displayName(a.app))}</td><td class="num">${a.count}</td><td class="num">${fmtBytes(a.down)}</td><td class="num">${fmtBytes(a.up)}</td><td>${esc(a.lastSeen)}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">暂无数据</td></tr>'}</tbody></table>`);
+    } else {
+      tables.push(`<div class="drill-table-title">该应用访问过的域名</div><table><thead><tr><th>域名</th><th class="num">次数</th><th class="num">下载</th><th class="num">上传</th><th>最近访问</th></tr></thead><tbody>${
+        (r.hosts || []).map((h) => `<tr class="clickable" data-cell="host" data-key="${esc(h.host)}"><td>${esc(h.host)}</td><td class="num">${h.count}</td><td class="num">${fmtBytes(h.down)}</td><td class="num">${fmtBytes(h.up)}</td><td>${esc(h.lastSeen)}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">暂无数据</td></tr>'}</tbody></table>`);
+    }
+    tables.push(`<div class="drill-table-title">最近事件</div><table><thead><tr><th>时间</th><th>${kind === "domain" ? "应用" : "域名"}</th><th>规则</th><th class="num">下载</th><th class="num">上传</th></tr></thead><tbody>${
+      (r.recent || []).map((e) => `<tr><td>${esc((e.timestamp || "").replace("T", " ").slice(5, 19))}</td><td>${esc(kind === "domain" ? displayName(e.app) : e.host)}</td><td class="rule-cell">${esc(e.rule || "—")}</td><td class="num">${fmtBytes(e.down)}</td><td class="num">${fmtBytes(e.up)}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">暂无数据</td></tr>'}</tbody></table>`);
+    $("drill-tables").innerHTML = tables.join("");
+    $("drill-tables").querySelectorAll(".clickable").forEach((node) => {
+      node.onclick = () => openDrill(node.dataset.cell === "app" ? "app" : "domain", node.dataset.key);
+    });
+  } catch {
+    $("drill-summary").textContent = "查询失败";
+  }
+}
+
 async function init() {
   await loadSettings();
   // Push saved config to server on boot.
@@ -214,6 +252,7 @@ async function init() {
 
   $("settings-btn").onclick = () => $("modal").classList.remove("hidden");
   $("cfg-cancel").onclick = () => $("modal").classList.add("hidden");
+  $("drill-close").onclick = () => $("drill").classList.add("hidden");
   $("cfg-save").onclick = async () => {
     const config = {
       controller: $("cfg-controller").value.trim(),
@@ -246,10 +285,10 @@ async function refresh() {
     lastData = d;
     renderStatus(d);
     renderMetrics(d);
-    renderBars("host-list", d.hosts);
+    renderBars("host-list", d.hosts, "domain");
     renderBars("rule-list", (d.rules || []).map((r) => ({ host: r.label, down: r.down, up: r.up, count: r.count })));
     renderBars("route-list", d.routes);
-    renderBars("app-list", (d.apps || []).map((a) => ({ host: displayName(a.app), down: a.bytes, up: 0 })));
+    renderBars("app-list", (d.apps || []).map((a) => ({ host: a.app, down: a.bytes, up: 0 })), "app");
     renderConnections(d);
     drawChart(d);
   } catch (e) {
