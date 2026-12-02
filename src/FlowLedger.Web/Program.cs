@@ -15,6 +15,35 @@ using FlowLedger.Web;
 // locally (env var or UI) and kept in memory, never persisted. ETW starts only when
 // the process is elevated; without elevation the dashboard still shows Clash data.
 
+// Self-elevation: the Mihomo listener rows and the ETW layer are only fully visible
+// to an elevated process, so a non-elevated launch relaunches itself once with runas.
+// Declining the UAC prompt falls through to degraded Clash-only operation.
+if (OperatingSystem.IsWindows() && !args.Contains("--elevated"))
+{
+    using var currentIdentity = System.Security.Principal.WindowsIdentity.GetCurrent();
+    var currentIsAdmin = new System.Security.Principal.WindowsPrincipal(currentIdentity)
+        .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    if (!currentIsAdmin && Environment.ProcessPath is { } exePath)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exePath)
+            {
+                Arguments = "--elevated",
+                UseShellExecute = true,
+                Verb = "runas",
+                WorkingDirectory = AppContext.BaseDirectory,
+                WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
+            });
+            Environment.Exit(0);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // UAC declined: continue degraded; the UI states what is missing.
+        }
+    }
+}
+
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,

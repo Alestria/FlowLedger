@@ -183,9 +183,12 @@ function renderRank(containerId, rows, kind) {
   });
 }
 
+const RANGE_MINUTES = { today: 1440, 15: 15, 60: 60, 360: 360 };
+
 async function loadOverview() {
   try {
-    const d = await (await fetch(`/api/overview?minutes=${overviewRange}`)).json();
+    const minutes = RANGE_MINUTES[overviewRange] || 1440;
+    const d = await (await fetch(`/api/overview?minutes=${minutes}`)).json();
     renderOverviewCards(d, lastData);
     renderTrend(d);
     renderRatio(d);
@@ -254,8 +257,8 @@ function renderConnections(d) {
   const body = $("conn-body");
   const rows = d.connections || [];
   if (!rows.length) { body.innerHTML = '<tr><td colspan="7" class="empty">暂无活动连接数据</td></tr>'; return; }
-  body.innerHTML = rows.map((r) => `<tr class="clickable" data-cell="host" data-key="${esc(r.host)}">
-    <td class="clickable-host" data-cell="host" data-key="${esc(r.host)}">${esc(r.host)}</td>
+  body.innerHTML = rows.map((r) => `<tr>
+    <td class="clickable" data-cell="host" data-key="${esc(r.host)}">${esc(r.host)}</td>
     <td class="clickable" data-cell="app" data-key="${esc(r.app)}" title="${esc(r.app)}">${esc(displayName(r.app))}</td>
     <td><span class="route-chip route-${esc(r.route)}">${esc(r.route)}</span></td>
     <td class="rule-cell" title="${esc(r.rule)}">${esc(r.rule || "—")}</td>
