@@ -50,3 +50,4 @@ Thumbs.db
 *.tmp
 *.bak
 *~
+dist/FlowLedger.Web.exe

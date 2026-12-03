@@ -3,6 +3,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>FlowLedger.Web</RootNamespace>
     <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../FlowLedger.Application/FlowLedger.Application.csproj" />

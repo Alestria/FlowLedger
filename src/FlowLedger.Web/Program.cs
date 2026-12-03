@@ -31,7 +31,7 @@ if (OperatingSystem.IsWindows() && !args.Contains("--elevated"))
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exePath)
             {
-                Arguments = "--elevated",
+                Arguments = args.Contains("--tray") ? "--elevated --tray" : "--elevated",
                 UseShellExecute = true,
                 Verb = "runas",
                 WorkingDirectory = AppContext.BaseDirectory,
@@ -733,7 +733,52 @@ string AppPathFor(string app)
     return "";
 }
 
-app.Run();
+// ---------- tray mode: real desktop app behaviour (used by the published exe) ----------
+
+var hostTask = app.RunAsync();
+if (args.Contains("--tray"))
+{
+    using var notifyIcon = new System.Windows.Forms.NotifyIcon
+    {
+        Icon = CreateTrayIcon(),
+        Text = "NetScope · 网络行为分析",
+        Visible = true,
+    };
+    var menu = new System.Windows.Forms.ContextMenuStrip();
+    menu.Items.Add("打开仪表盘", null, (_, _) => OpenDashboard());
+    menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+    menu.Items.Add("退出", null, (_, _) =>
+    {
+        notifyIcon.Visible = false;
+        System.Environment.Exit(0);
+    });
+    notifyIcon.ContextMenuStrip = menu;
+    notifyIcon.DoubleClick += (_, _) => OpenDashboard();
+    System.Windows.Forms.Application.Run();
+}
+await hostTask;
+
+static void OpenDashboard()
+{
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:8940") { UseShellExecute = true }); }
+    catch { /* browser unavailable; nothing to do */ }
+}
+
+static System.Drawing.Icon CreateTrayIcon()
+{
+    var bitmap = new System.Drawing.Bitmap(32, 32);
+    using var graphics = System.Drawing.Graphics.FromImage(bitmap);
+    graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+    using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(
+        new System.Drawing.Rectangle(0, 0, 32, 32), System.Drawing.Color.FromArgb(108, 140, 255), System.Drawing.Color.FromArgb(155, 108, 255), 45f);
+    graphics.FillEllipse(brush, 2, 2, 28, 28);
+    using var font = new System.Drawing.Font("Segoe UI", 15, System.Drawing.FontStyle.Bold);
+    using var textBrush = new System.Drawing.SolidBrush(System.Drawing.Color.White);
+    var size = graphics.MeasureString("N", font);
+    graphics.DrawString("N", font, textBrush, (32 - size.Width) / 2, (32 - size.Height) / 2 - 1);
+    var handle = bitmap.GetHicon();
+    return System.Drawing.Icon.FromHandle(handle);
+}
 
 record ConnectionRow(Guid Id, string Host, string App, string Network, string Route, ulong Down, ulong Up, DateTimeOffset Started, string Rule);
 record LiveStats(string State, string Version, int ErrorCode, ulong Down, ulong Up, ulong SessionDown, ulong SessionUp, double SpeedDown, double SpeedUp,
