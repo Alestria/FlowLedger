@@ -135,7 +135,7 @@ var previousAppTotals = new Dictionary<string, ulong>();
 var connectionTotals = new Dictionary<Guid, (DateTimeOffset Started, ulong Down, ulong Up)>();
 var eventRecorded = new Dictionary<Guid, (ulong Down, ulong Up, string Host, string App, string Route, string Rule)>();
 var seenConnectionIds = new HashSet<Guid>();
-var directEndpoints = new Dictionary<string, (string App, string Remote, ulong Total)>();
+var directEndpoints = new Dictionary<string, (string App, string Remote, ulong Total, DirectPath Path)>();
 var hostTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var routeTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var ruleTotals = new Dictionary<string, (string Rule, string Payload, ulong Down, ulong Up, uint Count)>();
@@ -360,8 +360,9 @@ async Task PollOnceAsync()
             // Attach domain only from DNS evidence with a live TTL; otherwise keep the IP.
             var domain = dnsCache?.Resolve(address) ?? "";
             var display = domain.Length > 0 ? $"{domain}:{port}" : remote;
+            var path = InferDirectPath(endpoint.App, port);
             directEndpoints[$"{endpoint.App}|{display}"] =
-                (endpoint.App, display, directEndpoints.GetValueOrDefault($"{endpoint.App}|{display}").Total + total);
+                (endpoint.App, display, directEndpoints.GetValueOrDefault($"{endpoint.App}|{display}").Total + total, path);
         }
     }
 
@@ -380,7 +381,7 @@ async Task PollOnceAsync()
             .Select(item => new RuleStat($"{item.Rule} · {item.Payload}", item.Down, item.Up, item.Count)).ToArray(),
         logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed,
         directEndpoints.Values.OrderByDescending(item => item.Total).Take(12)
-            .Select(item => new DirectStat(item.App, item.Remote, item.Total)).ToArray());
+            .Select(item => new DirectStat(item.App, item.Remote, item.Total, item.Path)).ToArray());
 }
 
 async Task<ProxyReadout> ReadProxyAsync()
@@ -472,6 +473,19 @@ app.MapGet("/api/diag", () =>
         identityProbe,
     }, jsonOptions);
 });
+
+static DirectPath InferDirectPath(string app, string port)
+{
+    // Proxy-tunnel heuristics: known proxy process names plus well-known proxy ports
+    // (1080 SOCKS, 7890/7891/7892 Clash mixed, 8388 VLESS, 10808/10809 v2ray).
+    var lower = app.ToLowerInvariant();
+    var isProxyProcess = lower.Contains("verge-mihomo") || lower.Contains("mihomo") ||
+        lower.Contains("clash") || lower.Contains("v2ray") || lower.Contains("xray") ||
+        lower.Contains("sing-box") || lower.Contains("sing_box") || lower.Contains("naive");
+    if (isProxyProcess) { return DirectPath.OtherProxy; }
+    if (port is "1080" or "7890" or "7891" or "7892" or "8388" or "10808" or "10809" or "2080" or "8080") { return DirectPath.OtherProxy; }
+    return DirectPath.Direct;
+}
 
 static bool CanOpenReadWrite(string path)
 {
@@ -671,6 +685,45 @@ app.MapGet("/api/history/report", (string stream, int days) =>
     }
 });
 
+app.MapGet("/api/history/csv", (string stream, int days) =>
+{
+    if (!OperatingSystem.IsWindows() || !File.Exists(SqliteHistoryStore.DefaultPath)) { return Results.Json(new { exists = false }, jsonOptions); }
+    var boundedDays = Math.Clamp(days is 0 ? 7 : days, 1, 90);
+    try
+    {
+        var store = new SqliteHistoryStore(SqliteHistoryStore.DefaultPath);
+        store.Initialize();
+        var untilUtc = DateTimeOffset.Now;
+        var fromUtc = untilUtc.AddDays(-boundedDays);
+        var query = new HistoryQuery(stream, fromUtc, untilUtc, GroupByLabel: true);
+        var readout = store.Read(query);
+        var zone = TimeZoneInfo.Local;
+        var entityRows = new Dictionary<string, (string Label, ulong Down, ulong Up)>();
+        var dayRows = new Dictionary<DateOnly, (ulong Down, ulong Up)>();
+        foreach (var fact in readout.Facts)
+        {
+            var local = TimeZoneInfo.ConvertTime(fact.CapturedAt, zone).DateTime;
+            var day = DateOnly.FromDateTime(local);
+            var dayEntry = dayRows.GetValueOrDefault(day);
+            dayRows[day] = (dayEntry.Down + fact.Traffic.ReceivedBytes, dayEntry.Up + fact.Traffic.SentBytes);
+            var entity = entityRows.GetValueOrDefault(fact.Label);
+            entityRows[fact.Label] = (fact.Label, entity.Down + fact.Traffic.ReceivedBytes, entity.Up + fact.Traffic.SentBytes);
+        }
+
+        var csv = new System.Text.StringBuilder();
+        csv.AppendLine("day,label,down_bytes,up_bytes,total_bytes");
+        foreach (var (day, entry) in dayRows.OrderBy(item => item.Key)) { csv.AppendLine($"{day.ToString("yyyy-MM-dd")},DAY_TOTAL,{entry.Down},{entry.Up},{entry.Down + entry.Up}"); }
+        foreach (var (label, entry) in entityRows.OrderByDescending(item => item.Value.Down + item.Value.Up)) { csv.AppendLine($"--,{CsvEscape(label)},{entry.Down},{entry.Up},{entry.Down + entry.Up}"); }
+        return Results.Text(csv.ToString(), "text/csv; charset=utf-8");
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { exists = false, error = ex.GetType().Name + ": " + ex.Message }, jsonOptions);
+    }
+});
+
+static string CsvEscape(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+
 app.Run();
 
 record ConnectionRow(Guid Id, string Host, string App, string Network, string Route, ulong Down, ulong Up, DateTimeOffset Started, string Rule);
@@ -682,7 +735,7 @@ record HostStat(string Host, ulong Down, ulong Up, uint Count);
 record RouteStat(string Route, ulong Down, ulong Up, uint Count);
 record AppStat(string App, ulong Bytes, string[] Paths);
 record RuleStat(string Label, ulong Down, ulong Up, uint Count);
-record DirectStat(string App, string Remote, ulong Bytes);
+record DirectStat(string App, string Remote, ulong Bytes, DirectPath Path);
 
 
 

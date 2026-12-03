@@ -535,6 +535,7 @@ async function init() {
     overviewBucket = Number($("bucket-select").value) || 0;
     loadOverview();
   };
+  $("export-csv-btn").onclick = exportCsv;
 
   // Resize: re-render all canvases without touching live counters.
   let resizeTimer = null;
@@ -570,16 +571,32 @@ function renderDirect(d) {
   const rows = (d.direct || []).filter((r) => r.bytes > 0);
   if (!rows.length) { el.innerHTML = '<div class="empty">暂无直连端点 · 经过代理的流量不计入此表（由代理层统计）</div>'; return; }
   const max = Math.max(...rows.map((r) => r.bytes), 1);
+  // Path enum serializes as 0=Direct, 1=OtherProxy, 2=Unknown from the API.
+  const pathByNumber = { 0: "直连", 1: "疑似代理", 2: "未知" };
+  const pathOf = (r) => pathByNumber[r.path] || "未知";
   el.innerHTML = rows.map((r) => {
     const pct = Math.max(2, (r.bytes / max) * 100);
+    const path = pathOf(r);
+    const pathClass = r.path === 1 ? " path-proxy" : "";
     return `<div class="bar-row">
       <div class="bar-name" title="${esc(r.app)} → ${esc(r.remote)}">${esc(displayName(r.app))}</div>
       <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:rgba(245,165,36,0.75)"></div></div>
       <div class="bar-value">${esc(r.remote)}</div>
       <div class="bar-value num-down">${fmtBytes(r.bytes)}</div>
-      <div class="bar-value"></div>
+      <div class="bar-value${pathClass}">${path}</div>
     </div>`;
   }).join("");
+}
+
+function exportCsv() {
+  const stream = document.querySelector("#history-tabs .tab.active")?.dataset.stream || "proxy-hosts";
+  const url = `/api/history/csv?stream=${encodeURIComponent(stream)}&days=7`;
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `netscope-${stream}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 async function refresh() {
