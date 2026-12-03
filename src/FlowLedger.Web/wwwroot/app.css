@@ -289,6 +289,45 @@ td:first-child, .bar-name { font-feature-settings: "tnum"; }
 
 footer { text-align: center; color: var(--muted-2); font-size: 11px; padding: 16px 0 24px; letter-spacing: 0.3px; }
 
+/* ---------- page navigation ---------- */
+.page-nav {
+  display: flex; gap: 4px; padding: 0 40px; max-width: 1440px; margin: 0 auto;
+  overflow-x: auto; scrollbar-width: thin;
+}
+.nav-tab {
+  border: none; background: transparent; color: var(--muted);
+  padding: 10px 16px 12px; font-size: 13px; cursor: pointer;
+  border-bottom: 2px solid transparent; white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s;
+}
+.nav-tab:hover { color: var(--text); }
+.nav-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+
+.page { display: none; flex-direction: column; gap: 16px; }
+.page.active { display: flex; }
+
+/* ---------- quality page ---------- */
+.quality-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.quality-card {
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px;
+}
+.quality-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.quality-title { font-weight: 600; font-size: 13.5px; }
+.quality-status { font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.q-ok { color: var(--up); background: rgba(52, 211, 153, 0.12); }
+.q-warn { color: var(--warn); background: rgba(245, 165, 36, 0.12); }
+.q-bad { color: var(--danger); background: rgba(245, 84, 92, 0.12); }
+.quality-summary { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+.quality-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.quality-metric { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); gap: 8px; }
+.quality-metric b { color: var(--text); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-metric b.q-bad { color: var(--danger); }
+.quality-metric b.q-ok { color: var(--up); }
+.kv-list { display: flex; flex-direction: column; gap: 10px; }
+.kv { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--muted); }
+.kv b { color: var(--text); font-weight: 600; text-align: right; }
+.notices { margin-left: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.9; }
+
 /* ---------- responsive ---------- */
 @media (max-width: 1280px) {
   .grid-2 { grid-template-columns: 1fr; }
