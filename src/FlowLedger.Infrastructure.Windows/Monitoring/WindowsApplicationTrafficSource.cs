@@ -242,10 +242,12 @@ public sealed class WindowsApplicationTrafficSource : IApplicationTrafficSource
 
     private void OnProcessStart(ProcessTraceData data, bool rundown) => WithLedger(() =>
     {
-        // Never request command lines, SIDs, full user paths, destinations or packet payloads.
-        var name = data.KernelImageFileName.Replace('/', '\\').Split('\\').Last();
+        // Use only the kernel image path from the lifecycle event; never request command lines,
+        // SIDs, user configuration, destinations or packet payloads.
+        var imagePath = ProcessImagePath.Normalize(data.KernelImageFileName);
+        var name = (imagePath ?? data.KernelImageFileName ?? "").Replace('/', '\\').Split('\\').Last();
         if (!rundown) { ssh?.Close(data.ProcessID); }
-        ledger.ProcessStarted(data.ProcessID, Qpc(data), name, data.UniqueProcessKey, rundown, unchecked((int)data.ParentID));
+        ledger.ProcessStarted(data.ProcessID, Qpc(data), name, data.UniqueProcessKey, rundown, unchecked((int)data.ParentID), imagePath);
     });
 
     private void OnNetwork(TraceEvent data, NetworkTransport transport, bool received) => WithLedger(() =>

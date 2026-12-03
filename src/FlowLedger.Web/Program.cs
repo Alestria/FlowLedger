@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Security.Principal;
 using System.Text.Json;
 using FlowLedger.Application.History;
 using FlowLedger.Application.Monitoring;
@@ -108,6 +109,8 @@ catch { /* malformed local file falls back to defaults; the UI can still correct
 
 ClashProxySource? proxySource = null;
 IApplicationTrafficSource? appSource = OperatingSystem.IsWindows() ? new WindowsApplicationTrafficSource() : null;
+var processElevated = OperatingSystem.IsWindows() && new WindowsPrincipal(WindowsIdentity.GetCurrent())
+    .IsInRole(WindowsBuiltInRole.Administrator);
 DnsResolutionCache? dnsCache = null;
 if (appSource is { } applicationSource && applicationSource.Read().State == ApplicationCaptureState.Running)
 {
@@ -137,6 +140,7 @@ var hostTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var routeTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var ruleTotals = new Dictionary<string, (string Rule, string Payload, ulong Down, ulong Up, uint Count)>();
 var appTotals = new Dictionary<string, ulong>();
+var appPaths = new Dictionary<string, HashSet<string>>();
 ulong sessionDown = 0;
 ulong sessionUp = 0;
 long lastSampleTicks = 0;
@@ -146,7 +150,8 @@ double speedDown = 0;
 double speedUp = 0;
 LiveStats? latest = null;
 string proxyState = "Unavailable";
-int proxyErrorCode;
+ProxyReadState proxyReadState = ProxyReadState.Unavailable;
+int proxyErrorCode = 0;
 string captureState = "Unavailable";
 int pollCount = 0;
 
@@ -158,6 +163,8 @@ void ResetSession()
     directEndpoints.Clear();
     hostTotals.Clear();
     routeTotals.Clear();
+    appTotals.Clear();
+    appPaths.Clear();
     sessionDown = sessionUp = 0;
     lastSampleTicks = 0;
     speedSamples.Clear();
@@ -168,13 +175,14 @@ async Task PollOnceAsync()
 {
     var readout = await ReadProxyAsync();
     var nowTicks = Stopwatch.GetTimestamp();
+    proxyReadState = readout.State;
     proxyState = readout.State.ToString();
     proxyErrorCode = readout.ErrorCode;
     if (readout.State != ProxyReadState.Available || readout.Observation is not { } observation)
     {
         latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, 0, 0, sessionDown, sessionUp, speedDown, speedUp,
             speedSamples.ToArray(), [], [], [], captureState,
-            appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(), 0, [],
+            appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value, [])).ToArray(), 0, [],
             logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed, []);
         return;
     }
@@ -330,6 +338,11 @@ async Task PollOnceAsync()
                 + process.Traffic.Udp6.ReceivedBytes + process.Traffic.Udp6.SentBytes;
             var group = RootName(process.ProcessId);
             appTotals[group] = appTotals.GetValueOrDefault(group) + total;
+            if (!string.IsNullOrWhiteSpace(process.ExecutablePath))
+            {
+                if (!appPaths.TryGetValue(group, out var paths)) { appPaths[group] = paths = []; }
+                paths.Add(process.ExecutablePath);
+            }
             appCurrent.Add((group, group, new TrafficVolume(appTotals[group], 0)));
         }
 
@@ -360,7 +373,8 @@ async Task PollOnceAsync()
             .Select(item => new RouteStat(item.Key, item.Value.Down, item.Value.Up, item.Value.Count)).ToArray(),
         rows.OrderByDescending(row => row.Down + row.Up).ToArray(),
         captureState,
-        appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value)).ToArray(),
+        appTotals.OrderByDescending(item => item.Value).Take(12)
+            .Select(item => new AppStat(item.Key, item.Value, appPaths.GetValueOrDefault(item.Key)?.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray() ?? [])).ToArray(),
         observation.Connections.Count,
         ruleTotals.Values.OrderByDescending(item => item.Down + item.Up).Take(12)
             .Select(item => new RuleStat($"{item.Rule} · {item.Payload}", item.Down, item.Up, item.Count)).ToArray(),
@@ -457,6 +471,37 @@ app.MapGet("/api/diag", () =>
         portStats,
         identityProbe,
     }, jsonOptions);
+});
+
+static bool CanOpenReadWrite(string path)
+{
+    if (!File.Exists(path)) { return false; }
+    try
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        return stream.CanRead && stream.CanWrite;
+    }
+    catch { return false; }
+}
+
+app.MapGet("/api/quality", () =>
+{
+    var owners = new WindowsTcpOwners().Read();
+    var report = DataQualityAssessor.Assess(new DataQualityInput(
+        processElevated,
+        appSource?.Read(),
+        proxyReadState,
+        proxyVersion,
+        proxyErrorCode,
+        controller,
+        owners.Controller(9097)?.ProcessId,
+        owners.Controller(proxyPort)?.ProcessId,
+        latest?.Active ?? 0,
+        dnsCache is not null,
+        dnsCache?.Count ?? 0,
+        CanOpenReadWrite(SqliteHistoryStore.DefaultPath),
+        CanOpenReadWrite(ConnectionEventStore.DefaultPath)));
+    return Results.Json(report, jsonOptions);
 });
 
 app.MapPost("/api/config", async (HttpContext context) =>
@@ -635,7 +680,7 @@ record LiveStats(string State, string Version, int ErrorCode, ulong Down, ulong 
     ulong ConnsMatched, ulong ConnsBlocked, ulong ConnsFailed, DirectStat[] Direct);
 record HostStat(string Host, ulong Down, ulong Up, uint Count);
 record RouteStat(string Route, ulong Down, ulong Up, uint Count);
-record AppStat(string App, ulong Bytes);
+record AppStat(string App, ulong Bytes, string[] Paths);
 record RuleStat(string Label, ulong Down, ulong Up, uint Count);
 record DirectStat(string App, string Remote, ulong Bytes);
 

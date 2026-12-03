@@ -29,7 +29,13 @@
     </div>
   </header>
 
+  <nav class="view-nav" aria-label="页面导航">
+    <button type="button" class="view-tab active" data-view="overview">总览</button>
+    <button type="button" class="view-tab" data-view="quality">数据质量</button>
+  </nav>
+
   <main>
+    <div id="overview-view" class="view-stack">
     <section class="cards" id="metric-cards">
       <div class="card metric">
         <div class="metric-head"><span class="metric-label">今日连接</span><span class="metric-icon" data-icon="flow"></span></div>
@@ -143,6 +149,25 @@
           <tbody id="conn-body"><tr><td colspan="7" class="empty">等待数据…</td></tr></tbody>
         </table>
       </div>
+    </section>
+    </div>
+
+    <section id="quality-view" class="view-stack hidden">
+      <section class="card quality-hero">
+        <div class="card-title">数据质量快照 <span class="hint" id="quality-updated">等待读取…</span></div>
+        <div id="quality-summary" class="quality-summary">正在检查各数据层…</div>
+        <div id="quality-notices" class="quality-notices"></div>
+      </section>
+      <div id="quality-layers" class="quality-grid"></div>
+      <section class="card">
+        <div class="card-title">计量边界 <span class="hint">读数值前先看这一页</span></div>
+        <div class="quality-rules">
+          <div><b>分层独立</b><span>接口、应用、代理和直连端点可能重叠，不能相加作为整机总用量。</span></div>
+          <div><b>缺失不是零</b><span>未观察、权限不足、采集故障和空列表都不代表没有流量。</span></div>
+          <div><b>域名依赖证据</b><span>直连端点只有 DNS 或代理元数据证据时才显示域名，否则保留 IP。</span></div>
+          <div><b>会话累计</b><span>实时列表和部分排行从本次仪表盘启动开始累计，历史库只保存已观察事实。</span></div>
+        </div>
+      </section>
     </section>
   </main>
 

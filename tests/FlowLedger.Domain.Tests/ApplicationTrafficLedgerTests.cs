@@ -243,6 +243,51 @@ public sealed class ApplicationTrafficLedgerTests
         Conserve(result);
     }
 
+    [TestMethod]
+    public void ExecutablePathIsPreservedAndMissingPathStaysNull()
+    {
+        var ledger = new ApplicationTrafficLedger();
+        ledger.ProcessStarted(7, 1, "sample.exe", 10, executablePath: @"C:\Tools\sample.exe");
+        ledger.ProcessStarted(8, 2, "unknown.exe", 11);
+        ledger.Observe(7, 3, NetworkTransport.Tcp4, true, 100);
+        ledger.Observe(8, 4, NetworkTransport.Tcp4, true, 50);
+
+        var rows = ledger.Snapshot().Processes;
+        Assert.AreEqual(@"C:\Tools\sample.exe", rows.Single(row => row.ProcessId == 7).ExecutablePath);
+        Assert.IsNull(rows.Single(row => row.ProcessId == 8).ExecutablePath);
+        Conserve(ledger.Snapshot());
+    }
+
+    [TestMethod]
+    public void PidReuseKeepsExecutablePathsSeparate()
+    {
+        var ledger = new ApplicationTrafficLedger();
+        ledger.ProcessStarted(7, 10, "first.exe", 1, executablePath: @"C:\One\first.exe");
+        ledger.Observe(7, 11, NetworkTransport.Tcp4, true, 100);
+        ledger.ProcessStopped(7, 12, 1);
+        ledger.ProcessStarted(7, 20, "second.exe", 2, executablePath: @"D:\Two\second.exe");
+        ledger.Observe(7, 21, NetworkTransport.Tcp4, true, 200);
+
+        var rows = ledger.Snapshot().Processes;
+        Assert.AreEqual(@"C:\One\first.exe", rows[0].ExecutablePath);
+        Assert.AreEqual(@"D:\Two\second.exe", rows[1].ExecutablePath);
+        Conserve(ledger.Snapshot());
+    }
+
+    [TestMethod]
+    public void RundownCanFillMissingPathWithoutCreatingSecondLifetime()
+    {
+        var ledger = new ApplicationTrafficLedger();
+        ledger.ProcessStarted(7, 1, "sample.exe", 10);
+        ledger.ProcessStarted(7, 2, "sample.exe", 10, true, executablePath: @"C:\Tools\sample.exe");
+        ledger.Observe(7, 3, NetworkTransport.Tcp4, true, 100);
+
+        var row = ledger.Snapshot().Processes.Single();
+        Assert.AreEqual(@"C:\Tools\sample.exe", row.ExecutablePath);
+        Assert.IsFalse(row.IsRundown);
+        Conserve(ledger.Snapshot());
+    }
+
     private static void Conserve(ApplicationLedgerSnapshot result)
     {
         var assigned = result.Processes.Aggregate(default(TransportTraffic), (sum, item) => sum.Add(item.Traffic));

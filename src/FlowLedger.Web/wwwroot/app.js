@@ -238,6 +238,75 @@ async function loadOverview() {
 let lastData = null;
 let lastOverview = null;
 let lastHistory = null;
+let currentView = "overview";
+
+/* ---------- data quality ---------- */
+
+const QUALITY_LABELS = {
+  Healthy: "正常",
+  Degraded: "降级",
+  Unavailable: "不可用",
+};
+
+function switchView(view) {
+  currentView = view;
+  document.querySelectorAll(".view-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === view);
+  });
+  $("overview-view").classList.toggle("hidden", view !== "overview");
+  $("quality-view").classList.toggle("hidden", view !== "quality");
+  document.title = view === "quality" ? "NetScope · 数据质量" : "FlowLedger · 流量总览";
+  if (view === "quality") {
+    loadQuality();
+  } else if (lastOverview) {
+    requestAnimationFrame(() => { drawTrend(lastOverview); drawRatio(lastOverview); });
+  }
+}
+
+async function loadQuality() {
+  try {
+    const response = await fetch("/api/quality", { cache: "no-store" });
+    if (!response.ok) { throw new Error(`HTTP ${response.status}`); }
+    const report = await response.json();
+    renderQuality(report);
+  } catch (error) {
+    $("quality-updated").textContent = "读取失败";
+    $("quality-summary").textContent = "无法读取数据质量快照";
+    $("quality-layers").innerHTML = "";
+    $("quality-notices").innerHTML = `<div class="quality-notice">数据质量 API 暂不可用：${esc(error.message)}</div>`;
+  }
+}
+
+function renderQuality(report) {
+  const updated = new Date(report.capturedAt);
+  $("quality-updated").textContent = `更新于 ${updated.toLocaleTimeString()} · 每 5 秒刷新`;
+  const status = QUALITY_LABELS[report.overall] || report.overall;
+  const healthyCount = (report.layers || []).filter((layer) => layer.status === "Healthy").length;
+  $("quality-summary").innerHTML = `
+    <span class="quality-status ${esc(report.overall.toLowerCase())}">${esc(status)}</span>
+    ${esc(report.summary)}
+    <small>${esc(healthyCount)} 个数据层完全正常；异常层仍可能提供部分有效数据，但不应被解释为完整覆盖。</small>`;
+  $("quality-layers").innerHTML = (report.layers || []).map((layer) => `
+    <section class="card quality-layer">
+      <div class="quality-layer-head">
+        <div>
+          <div class="quality-layer-title">${esc(layer.title)}</div>
+          <div class="quality-layer-summary">${esc(layer.summary)}</div>
+        </div>
+        <span class="quality-status ${esc(layer.status.toLowerCase())}">${esc(QUALITY_LABELS[layer.status] || layer.status)}</span>
+      </div>
+      <div class="quality-metrics">
+        ${(layer.metrics || []).map((metric) => `
+          <div class="quality-metric">
+            <span>${esc(metric.label)}</span>
+            <b class="${metric.isGood === true ? "good" : metric.isGood === false ? "bad" : ""}">${esc(metric.value)}</b>
+          </div>`).join("")}
+      </div>
+    </section>`).join("");
+  $("quality-notices").innerHTML = (report.notices || []).map((notice) =>
+    `<div class="quality-notice">${esc(notice)}</div>`
+  ).join("");
+}
 
 function renderStatus(d) {
   const chip = $("state-chip").querySelector(".dot");
@@ -270,9 +339,14 @@ function renderBars(containerId, rows, drillKind) {
     const downShare = total > 0 ? (r.down / total) * 100 : 0;
     const key = r.host || r.route || r.app;
     const label = drillKind === "app" ? displayName(key) : key;
-    const click = drillKind ? ` class="clickable bar-name" data-kind="${drillKind}" data-key="${esc(key)}" title="点击查看下钻分析"` : ' class="bar-name"';
+    const paths = Array.isArray(r.paths) ? r.paths.filter(Boolean) : [];
+    const pathLabel = paths.length === 1 ? paths[0] : paths.length > 1 ? `多个路径（${paths.length}）` : "";
+    const title = [drillKind ? "点击查看下钻分析" : "", paths.join("\n")].filter(Boolean).join("\n");
+    const click = drillKind
+      ? ` class="clickable bar-name" data-kind="${drillKind}" data-key="${esc(key)}" title="${esc(title)}"`
+      : ` class="bar-name" title="${esc(title)}"`;
     return `<div class="bar-row">
-      <div${click}>${esc(label)}</div>
+      <div${click}>${esc(label)}${pathLabel ? `<span class="bar-sub">${esc(pathLabel)}</span>` : ""}</div>
       <div class="bar-track">
         <div class="bar-fill" style="width:${pct}%">
           <div class="bar-down" style="width:${downShare}%"></div>
@@ -445,7 +519,14 @@ async function init() {
   $("settings-btn").onclick = () => $("modal").classList.remove("hidden");
   $("cfg-cancel").onclick = () => $("modal").classList.add("hidden");
   $("drill-close").onclick = () => $("drill").classList.add("hidden");
-  $("refresh-btn").onclick = () => { loadOverview(); refresh(); };
+  $("refresh-btn").onclick = () => {
+    if (currentView === "quality") { loadQuality(); return; }
+    loadOverview(); refresh();
+  };
+  document.querySelectorAll(".view-tab").forEach((btn) => {
+    btn.onclick = () => switchView(btn.dataset.view);
+  });
+  switchView(location.hash === "#quality" ? "quality" : "overview");
   $("range-select").onchange = () => {
     overviewRange = $("range-select").value;
     loadOverview();
@@ -477,6 +558,8 @@ async function init() {
   setInterval(loadHistory, 60000);
   loadOverview();
   setInterval(loadOverview, 10000);
+  loadQuality();
+  setInterval(() => { if (currentView === "quality") { loadQuality(); } }, 5000);
 
   setInterval(refresh, 2000);
   refresh();
@@ -510,7 +593,7 @@ async function refresh() {
     if (lastOverview) { renderTrend(lastOverview, d); }
     renderBars("rule-list", (d.rules || []).map((r) => ({ host: r.label, down: r.down, up: r.up, count: r.count })));
     renderBars("route-list", d.routes);
-    renderBars("app-list", (d.apps || []).map((a) => ({ host: displayName(a.app), down: a.bytes, up: 0 })));
+    renderBars("app-list", (d.apps || []).map((a) => ({ host: displayName(a.app), down: a.bytes, up: 0, paths: a.paths || [] })));
     renderConnections(d);
   } catch {
     const chip = $("state-chip").querySelector(".dot");

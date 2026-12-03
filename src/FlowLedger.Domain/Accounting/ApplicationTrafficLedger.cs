@@ -27,7 +27,8 @@ public readonly record struct TransportTraffic(
 }
 
 public sealed record ProcessTraffic(
-    int ProcessId, long FirstSeenQpc, string Name, bool IsRundown, TransportTraffic Traffic, int ParentPid = 0);
+    int ProcessId, long FirstSeenQpc, string Name, bool IsRundown, TransportTraffic Traffic, int ParentPid = 0,
+    string? ExecutablePath = null);
 
 public sealed record ApplicationLedgerSnapshot(
     IReadOnlyList<ProcessTraffic> Processes, TransportTraffic Unidentified, TransportTraffic? Observed,
@@ -45,6 +46,7 @@ public sealed class ApplicationTrafficLedger(int maximumLifetimes = 4096)
         public ulong Key { get; } = key;
         public bool Rundown { get; } = rundown;
         public int ParentPid { get; } = parentPid;
+        public string? ExecutablePath { get; set; }
         public bool HasTraffic { get; set; }
         public TransportTraffic Traffic { get; set; }
     }
@@ -61,7 +63,8 @@ public sealed class ApplicationTrafficLedger(int maximumLifetimes = 4096)
     private long latestQpc = -1;
     public long IdentityRevision { get; private set; }
 
-    public void ProcessStarted(int pid, long qpc, string name, ulong key, bool isRundown = false, int parentPid = 0)
+    public void ProcessStarted(int pid, long qpc, string name, ulong key, bool isRundown = false, int parentPid = 0,
+        string? executablePath = null)
     {
         // Windows rundown includes the idle pseudo-process. It has no application identity;
         // its presence is not a malformed event or a reason to fail capture health.
@@ -85,6 +88,11 @@ public sealed class ApplicationTrafficLedger(int maximumLifetimes = 4096)
         lifetimes.TryGetValue(pid, out var history);
         if (history?.Any(item => item.Start == qpc || (isRundown && key != 0 && item.Key == key && item.End == long.MaxValue)) == true)
         {
+            var existing = history!.LastOrDefault(item => item.Start == qpc || (isRundown && key != 0 && item.Key == key && item.End == long.MaxValue));
+            if (existing is not null && string.IsNullOrWhiteSpace(existing.ExecutablePath) && !string.IsNullOrWhiteSpace(executablePath))
+            {
+                existing.ExecutablePath = executablePath;
+            }
             return;
         }
 
@@ -102,7 +110,11 @@ public sealed class ApplicationTrafficLedger(int maximumLifetimes = 4096)
         }
 
         var next = history?.FirstOrDefault(item => item.Start > qpc);
-        var lifetime = new Lifetime(pid, qpc, name, key, isRundown, parentPid) { End = next?.Start ?? long.MaxValue };
+        var lifetime = new Lifetime(pid, qpc, name, key, isRundown, parentPid)
+        {
+            End = next?.Start ?? long.MaxValue,
+            ExecutablePath = executablePath,
+        };
         history ??= lifetimes[pid] = [];
         history.Add(lifetime);
         history.Sort((left, right) => left.Start.CompareTo(right.Start));
@@ -168,7 +180,7 @@ public sealed class ApplicationTrafficLedger(int maximumLifetimes = 4096)
 
     public ApplicationLedgerSnapshot Snapshot() => new(
         retained.Where(item => item.HasTraffic)
-            .Select(item => new ProcessTraffic(item.Pid, item.Start, item.Name, item.Rundown, item.Traffic, item.ParentPid)).ToArray(),
+            .Select(item => new ProcessTraffic(item.Pid, item.Start, item.Name, item.Rundown, item.Traffic, item.ParentPid, item.ExecutablePath)).ToArray(),
         unidentified, observed, networkEvents, rejectedEvents, lostEvents, capacityReached, identityUncertain);
 
     public ProcessTraffic? ResolveProcess(int pid, long qpc)
