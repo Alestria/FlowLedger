@@ -478,8 +478,8 @@ async function openDrill(kind, key) {
       <span>上传 <b>${fmtBytes(r.up)}</b></span>`;
     const tables = [];
     if (kind === "domain") {
-      tables.push(`<div class="drill-table-title">访问过该域名的应用</div><table><thead><tr><th>应用</th><th class="num">次数</th><th class="num">下载</th><th class="num">上传</th><th>最近访问</th></tr></thead><tbody>${
-        (r.apps || []).map((a) => `<tr class="clickable" data-cell="app" data-key="${esc(a.app)}"><td>${esc(displayName(a.app))}</td><td class="num">${a.count}</td><td class="num">${fmtBytes(a.down)}</td><td class="num">${fmtBytes(a.up)}</td><td>${esc(a.lastSeen)}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">暂无数据</td></tr>'}</tbody></table>`);
+      tables.push(`<div class="drill-table-title">访问过该域名的应用</div><table><thead><tr><th>应用</th><th>路径</th><th class="num">次数</th><th class="num">下载</th><th class="num">上传</th><th>最近访问</th></tr></thead><tbody>${
+        (r.apps || []).map((a) => `<tr class="clickable" data-cell="app" data-key="${esc(a.app)}"><td>${esc(displayName(a.app))}</td><td class="rule-cell" title="${esc(a.appPath || "")}">${esc(a.appPath || "—")}</td><td class="num">${a.count}</td><td class="num">${fmtBytes(a.down)}</td><td class="num">${fmtBytes(a.up)}</td><td>${esc(a.lastSeen)}</td></tr>`).join("") || '<tr><td colspan="6" class="empty">暂无数据</td></tr>'}</tbody></table>`);
     } else {
       tables.push(`<div class="drill-table-title">该应用访问过的域名</div><table><thead><tr><th>域名</th><th class="num">次数</th><th class="num">下载</th><th class="num">上传</th><th>最近访问</th></tr></thead><tbody>${
         (r.hosts || []).map((h) => `<tr class="clickable" data-cell="host" data-key="${esc(h.host)}"><td>${esc(h.host)}</td><td class="num">${h.count}</td><td class="num">${fmtBytes(h.down)}</td><td class="num">${fmtBytes(h.up)}</td><td>${esc(h.lastSeen)}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">暂无数据</td></tr>'}</tbody></table>`);

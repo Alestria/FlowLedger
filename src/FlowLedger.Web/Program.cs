@@ -237,7 +237,7 @@ async Task PollOnceAsync()
         ruleDeltas[ruleKey] = (ruleEntry.Down + downDelta, ruleEntry.Up + upDelta, ruleEntry.Count + connectionCount);
         if (downDelta > 0 || upDelta > 0)
         {
-            events.Add(new ConnectionEvent(DateTimeOffset.Now, host, rawApp, route, ruleLabel, downDelta, upDelta));
+            events.Add(new ConnectionEvent(DateTimeOffset.Now, host, rawApp, route, ruleLabel, downDelta, upDelta, AppPathFor(rawApp)));
             eventRecorded[connection.Id] = (connection.Total.ReceivedBytes, connection.Total.SentBytes, host, rawApp, route, ruleLabel);
         }
 
@@ -258,7 +258,7 @@ async Task PollOnceAsync()
             var upRest = final.Up >= recorded.Up ? final.Up - recorded.Up : 0;
             if (downRest > 0 || upRest > 0)
             {
-                closingEvents.Add(new ConnectionEvent(DateTimeOffset.Now, recorded.Host, recorded.App, recorded.Route, recorded.Rule, downRest, upRest));
+                closingEvents.Add(new ConnectionEvent(DateTimeOffset.Now, recorded.Host, recorded.App, recorded.Route, recorded.Rule, downRest, upRest, AppPathFor(recorded.App)));
             }
         }
 
@@ -723,6 +723,15 @@ app.MapGet("/api/history/csv", (string stream, int days) =>
 });
 
 static string CsvEscape(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+
+string AppPathFor(string app)
+{
+    // ETW process names carry ".exe"; Mihomo owner names usually do not. Match both forms.
+    if (appPaths.TryGetValue(app, out var paths)) { return paths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? ""; }
+    if (app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && appPaths.TryGetValue(app[..^4], out paths)) { return paths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? ""; }
+    if (appPaths.TryGetValue(app + ".exe", out paths)) { return paths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? ""; }
+    return "";
+}
 
 app.Run();
 

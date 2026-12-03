@@ -3,9 +3,9 @@ using Microsoft.Data.Sqlite;
 
 namespace FlowLedger.Web;
 
-public sealed record ConnectionEvent(DateTimeOffset Timestamp, string Host, string App, string Route, string Rule, ulong Down, ulong Up);
+public sealed record ConnectionEvent(DateTimeOffset Timestamp, string Host, string App, string Route, string Rule, ulong Down, ulong Up, string AppPath = "");
 
-public sealed record DrillAppRow(string App, uint Count, ulong Down, ulong Up, string LastSeen);
+public sealed record DrillAppRow(string App, uint Count, ulong Down, ulong Up, string LastSeen, string AppPath = "");
 public sealed record DrillHostRow(string Host, uint Count, ulong Down, ulong Up, string LastSeen);
 public sealed record DrillRecentRow(string Timestamp, string Host, string App, string Rule, ulong Down, ulong Up);
 
@@ -32,7 +32,7 @@ public sealed class ConnectionEventStore(string path)
                 using var transaction = connection.BeginTransaction();
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
-                command.CommandText = "INSERT INTO connections (ts, host, app, route, rule, down, up) VALUES ($ts, $host, $app, $route, $rule, $down, $up);";
+                command.CommandText = "INSERT INTO connections (ts, host, app, route, rule, down, up, app_path) VALUES ($ts, $host, $app, $route, $rule, $down, $up, $path);";
                 var ts = command.Parameters.Add("$ts", SqliteType.Text);
                 var host = command.Parameters.Add("$host", SqliteType.Text);
                 var appP = command.Parameters.Add("$app", SqliteType.Text);
@@ -40,6 +40,7 @@ public sealed class ConnectionEventStore(string path)
                 var rule = command.Parameters.Add("$rule", SqliteType.Text);
                 var down = command.Parameters.Add("$down", SqliteType.Integer);
                 var up = command.Parameters.Add("$up", SqliteType.Integer);
+                var path = command.Parameters.Add("$path", SqliteType.Text);
                 foreach (var item in events)
                 {
                     ts.Value = item.Timestamp.ToString("O", CultureInfo.InvariantCulture);
@@ -49,6 +50,7 @@ public sealed class ConnectionEventStore(string path)
                     rule.Value = item.Rule;
                     down.Value = (long)item.Down;
                     up.Value = (long)item.Up;
+                    path.Value = item.AppPath;
                     command.ExecuteNonQuery();
                 }
 
@@ -120,8 +122,8 @@ public sealed class ConnectionEventStore(string path)
                 EnsureInitialized();
                 using var connection = Open();
                 var apps = QueryAggregate(connection,
-                    "SELECT app, COUNT(*), SUM(down), SUM(up), MAX(ts) FROM connections WHERE host = $k GROUP BY app ORDER BY SUM(down) + SUM(up) DESC LIMIT 20;", host)
-                    .Select(row => new DrillAppRow(row.Key, row.Count, row.Down, row.Up, row.Last)).ToList();
+                    "SELECT app, COUNT(*), SUM(down), SUM(up), MAX(ts), app_path FROM connections WHERE host = $k GROUP BY app ORDER BY SUM(down) + SUM(up) DESC LIMIT 20;", host)
+                    .Select(row => new DrillAppRow(row.Key, row.Count, row.Down, row.Up, row.Last, row.AppPath)).ToList();
                 var recent = QueryRecent(connection,
                     "SELECT ts, host, app, rule, down, up FROM connections WHERE host = $k ORDER BY ts DESC LIMIT 30;", host)
                     .Select(row => new DrillRecentRow(row.Timestamp, row.Host, row.App, row.Rule, row.Down, row.Up)).ToList();
@@ -176,26 +178,34 @@ public sealed class ConnectionEventStore(string path)
               route TEXT NOT NULL,
               rule TEXT NOT NULL,
               down INTEGER NOT NULL,
-              up INTEGER NOT NULL);
+              up INTEGER NOT NULL,
+              app_path TEXT NOT NULL DEFAULT '');
             CREATE INDEX IF NOT EXISTS idx_conn_ts ON connections(ts);
             CREATE INDEX IF NOT EXISTS idx_conn_host ON connections(host);
             CREATE INDEX IF NOT EXISTS idx_conn_app ON connections(app);
             """;
         command.ExecuteNonQuery();
+        // Migrate databases created before app_path existed.
+        using (var migrate = connection.CreateCommand())
+        {
+            migrate.CommandText = "ALTER TABLE connections ADD COLUMN app_path TEXT NOT NULL DEFAULT '';";
+            try { migrate.ExecuteNonQuery(); } catch (SqliteException) { /* column already exists */ }
+        }
         initialized = true;
     }
 
-    private static List<(string Key, uint Count, ulong Down, ulong Up, string Last)> QueryAggregate(
+    private static List<(string Key, uint Count, ulong Down, ulong Up, string Last, string AppPath)> QueryAggregate(
         SqliteConnection connection, string sql, string key)
     {
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         command.Parameters.AddWithValue("$k", key);
         using var reader = command.ExecuteReader();
-        var rows = new List<(string Key, uint Count, ulong Down, ulong Up, string Last)>();
+        var rows = new List<(string Key, uint Count, ulong Down, ulong Up, string Last, string AppPath)>();
         while (reader.Read())
         {
-            rows.Add((reader.GetString(0), (uint)reader.GetInt64(1), (ulong)reader.GetInt64(2), (ulong)reader.GetInt64(3), reader.GetString(4)));
+            var appPath = reader.FieldCount > 5 ? reader.GetString(5) : "";
+            rows.Add((reader.GetString(0), (uint)reader.GetInt64(1), (ulong)reader.GetInt64(2), (ulong)reader.GetInt64(3), reader.GetString(4), appPath));
         }
 
         return rows;
