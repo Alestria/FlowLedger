@@ -56,6 +56,11 @@ function setupCanvas(canvas, height) {
 
 /* ---------- shared bar renderer ---------- */
 
+function rankBadge(i) {
+  const cls = i === 0 ? "top1" : i === 1 ? "top2" : i === 2 ? "top3" : "";
+  return `<span class="rank-badge ${cls}">${i + 1}</span>`;
+}
+
 function renderBars(containerId, rows, opts) {
   const el = $(containerId);
   if (!el) return;
@@ -67,11 +72,12 @@ function renderBars(containerId, rows, opts) {
     const pct = Math.max(2, (total / max) * 100);
     const key = o.key ? o.key(r) : (r.host || r.route || r.app);
     const label = o.label ? o.label(r) : key;
-    const countCell = o.count ? `<div class="bar-value">${r.count != null ? r.count : ""}</div>` : "";
+    const countCell = o.count ? `<div class="bar-count">${r.count != null ? r.count : ""}</div>` : "";
     const click = o.drill ? ` class="clickable bar-name" data-kind="${o.drill}" data-key="${esc(key)}" title="${esc(String(key))} · 点击查看详情"` : ' class="bar-name"';
     const color = o.color ? o.color(i) : undefined;
     const barStyle = color ? `background:${color}` : "";
     return `<div class="bar-row">
+      ${rankBadge(i)}
       <div${click}>${esc(label)}</div>
       <div class="bar-track"><div class="bar-fill" style="width:${pct}%;${barStyle}"></div></div>
       <div class="bar-value">${o.display ? o.display(r) : fmtBytes(total)}</div>
@@ -86,13 +92,14 @@ function dualBars(containerId, rows, opts) {
   if (!el) return;
   if (!rows || !rows.length) { el.innerHTML = '<div class="empty">等待数据…</div>'; return; }
   const max = Math.max(...rows.map((r) => (r.down || 0) + (r.up || 0)), 1);
-  el.innerHTML = rows.map((r) => {
+  el.innerHTML = rows.map((r, i) => {
     const total = (r.down || 0) + (r.up || 0);
     const pct = Math.max(2, (total / max) * 100);
     const downShare = total > 0 ? ((r.down || 0) / total) * 100 : 0;
     const key = opts.key ? opts.key(r) : (r.host || r.route || r.app);
     const click = opts.drill ? ` class="clickable bar-name" data-kind="${opts.drill}" data-key="${esc(key)}" title="${esc(String(key))} · 点击查看详情"` : ' class="bar-name"';
     return `<div class="bar-row">
+      ${rankBadge(i)}
       <div${click}>${esc(opts.label ? opts.label(r) : key)}</div>
       <div class="bar-track"><div class="bar-fill" style="width:${pct}%"><div class="bar-down" style="width:${downShare}%"></div><div class="bar-up"></div></div></div>
       <div class="bar-value num-down">${fmtBytes(r.down)}</div>
@@ -310,13 +317,14 @@ function renderDirect(d) {
   if (!rows.length) { el.innerHTML = '<div class="empty">暂无直连端点 · 经过代理的流量不计入此表（由代理层统计）</div>'; return; }
   const max = Math.max(...rows.map((r) => r.bytes), 1);
   const pathByNumber = { 0: "直连", 1: "疑似代理", 2: "未知" };
-  el.innerHTML = rows.map((r) => {
+  el.innerHTML = rows.map((r, i) => {
     const pct = Math.max(2, (r.bytes / max) * 100);
     const path = pathByNumber[r.path] || "未知";
     const pathClass = r.path === 1 ? " path-proxy" : "";
     return `<div class="bar-row">
+      ${rankBadge(i)}
       <div class="bar-name" title="${esc(r.app)} → ${esc(r.remote)}">${esc(displayName(r.app))}</div>
-      <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:rgba(245,165,36,0.75)"></div></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:linear-gradient(90deg,#3a2f1a,rgba(245,165,36,0.8))"></div></div>
       <div class="bar-value">${esc(r.remote)}</div>
       <div class="bar-value num-down">${fmtBytes(r.bytes)}</div>
       <div class="bar-value${pathClass}">${path}</div>
