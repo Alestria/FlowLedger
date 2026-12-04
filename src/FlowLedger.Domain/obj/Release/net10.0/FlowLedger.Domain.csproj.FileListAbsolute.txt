@@ -1,0 +1,12 @@
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\bin\Release\net10.0\FlowLedger.Domain.deps.json
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\bin\Release\net10.0\FlowLedger.Domain.dll
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\bin\Release\net10.0\FlowLedger.Domain.pdb
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\obj\Release\net10.0\FlowLedger.Domain.GeneratedMSBuildEditorConfig.editorconfig
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\obj\Release\net10.0\FlowLedger.Domain.AssemblyInfoInputs.cache
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\obj\Release\net10.0\FlowLedger.Domain.AssemblyInfo.cs
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\obj\Release\net10.0\FlowLedger.Domain.csproj.CoreCompileInputs.cache
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\obj\Release\net10.0\FlowLedger.Domain.sourcelink.json
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\obj\Release\net10.0\FlowLedger.Domain.dll
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\obj\Release\net10.0\refint\FlowLedger.Domain.dll
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\obj\Release\net10.0\FlowLedger.Domain.pdb
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Domain\obj\Release\net10.0\ref\FlowLedger.Domain.dll

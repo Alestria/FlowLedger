@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "dgSpecHash": "p+Z85JQzExI=",
+  "success": true,
+  "projectFilePath": "D:\\Users\\Alestria\\Documents\\deepseek-harness\\default-workspace\\repos\\FlowLedger\\src\\FlowLedger.Application\\FlowLedger.Application.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Alestria\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x64\\10.0.15\\microsoft.netcore.app.runtime.win-x64.10.0.15.nupkg.sha512",
+    "C:\\Users\\Alestria\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x64\\10.0.15\\microsoft.windowsdesktop.app.runtime.win-x64.10.0.15.nupkg.sha512",
+    "C:\\Users\\Alestria\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x64\\10.0.15\\microsoft.aspnetcore.app.runtime.win-x64.10.0.15.nupkg.sha512"
+  ],
+  "logs": []
+}

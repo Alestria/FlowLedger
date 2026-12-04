@@ -1,0 +1,16 @@
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\bin\Debug\net10.0\FlowLedger.Application.deps.json
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\bin\Debug\net10.0\FlowLedger.Application.dll
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\bin\Debug\net10.0\FlowLedger.Application.pdb
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\bin\Debug\net10.0\FlowLedger.Domain.dll
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\bin\Debug\net10.0\FlowLedger.Domain.pdb
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\FlowLedger.Application.csproj.AssemblyReference.cache
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\FlowLedger.Application.GeneratedMSBuildEditorConfig.editorconfig
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\FlowLedger.Application.AssemblyInfoInputs.cache
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\FlowLedger.Application.AssemblyInfo.cs
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\FlowLedger.Application.csproj.CoreCompileInputs.cache
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\FlowLedger.Application.sourcelink.json
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\FlowLedg.C669B5A7.Up2Date
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\FlowLedger.Application.dll
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\refint\FlowLedger.Application.dll
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\FlowLedger.Application.pdb
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Application\obj\Debug\net10.0\ref\FlowLedger.Application.dll
