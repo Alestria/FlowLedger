@@ -42,6 +42,8 @@ dotnet run --project src/FlowLedger.Desktop --configuration Release --no-build
 
 打开窗口即开始接口采样。Wi-Fi 分账和代理观察分别手动启用。**应用和 SSH 统计需要以管理员身份打开程序后，再点击开始**。程序不自行提权、不安装驱动/服务、不修改网络或代理设置。电源边界停止应用、代理和 SSH，需手动重新启用。
 
+NetScope 六页仪表盘由 `FlowLedger.Web.exe` 启动，需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download)。窗口以普通权限运行，后台采集单独申请管理员权限。关闭窗口会继续托盘采集，托盘菜单可重新打开或退出。需要只启动采集时，可使用 `FlowLedger.Web.exe --headless`，浏览器访问 `http://127.0.0.1:8940`。
+
 SSH 使用：先在 **SSH 连接** 页开始统计，再用 Windows 终端里的 OpenSSH 建立连接。新建出站连接及 22 端口可作为客户端候选；已有非标准端口连接或需要别名时，停止统计，在“服务器别名与规则”添加实际 IP、端口和别名，再次开始。不解析主机名。“客户端候选”基于名称，“用户规则”表示用户确认，均不是协议解析。跳板/代理只展示本机可见端点，复用通道和远端自身下载不推算到最终服务器。还识别 scp/sftp、Xshell 和 PuTTY/Plink 名称，本轮优先实测 OpenSSH。
 
 代理使用：填写 HTTP/mixed 入口端口，点击“查找本机控制器”，本地输入密钥，再启用观察。控制器端口与入口端口不同。密钥只留内存，仅向回环 `/version`、`/connections` 发 GET，不读取客户端配置或修改规则。活动列表会漏掉短连接及关闭尾部，核心和连接量分开。内置验证产生合成 1 MiB 回环响应，不验证 TUN/公网。

@@ -64,10 +64,7 @@ public sealed class ConnectionEventStore(string path)
 
     public sealed record OverviewTotals(uint Connections, ulong Traffic, uint Domains, uint Apps, uint Routes);
 
-    /// <summary>Reads raw rows since the ISO threshold; ISO "O" strings with a constant
-    /// local offset compare lexicographically in chronological order, which keeps the
-    /// query index-friendly. Bucketing and ranking happen in memory.</summary>
-    public async Task<IReadOnlyList<OverviewRow>> ReadSinceAsync(string sinceIso)
+    public async Task<IReadOnlyList<OverviewRow>> ReadSinceAsync(DateTimeOffset since)
     {
         await gate.WaitAsync();
         try
@@ -78,12 +75,15 @@ public sealed class ConnectionEventStore(string path)
                 using var connection = Open();
                 using var command = connection.CreateCommand();
                 command.CommandText = "SELECT ts, host, app, route, down, up FROM connections WHERE ts >= $since ORDER BY ts;";
-                command.Parameters.AddWithValue("$since", sinceIso);
+                // Use the earliest possible wall time as the index bound, then compare instants.
+                var lowerBound = since.ToOffset(TimeSpan.FromHours(-14));
+                command.Parameters.AddWithValue("$since", lowerBound.ToString("O", CultureInfo.InvariantCulture));
                 using var reader = command.ExecuteReader();
                 var rows = new List<OverviewRow>();
                 while (reader.Read())
                 {
                     var ts = DateTimeOffset.Parse(reader.GetString(0), CultureInfo.InvariantCulture);
+                    if (ts < since) { continue; }
                     rows.Add(new OverviewRow(reader.GetString(1), reader.GetString(2), reader.GetString(3),
                         ts.ToUnixTimeSeconds(), (ulong)reader.GetInt64(4), (ulong)reader.GetInt64(5)));
                 }

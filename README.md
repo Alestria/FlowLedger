@@ -41,6 +41,7 @@ NetScope deliberately does **not** rely on the proxy as the sole data source. A 
 
 - Windows 10/11
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download) for the dashboard window
 - Clash Verge Rev or any Mihomo instance with the **external controller** enabled
 - Administrator rights unlock the ETW layers; without elevation the dashboard automatically degrades to Mihomo-only data and says so in the UI
 
@@ -52,9 +53,11 @@ cd src/FlowLedger.Web/bin/Release/net10.0-windows
 .\FlowLedger.Web.exe
 ```
 
-Open `http://127.0.0.1:8940`. First run: click ⚙ and enter the controller URL (default `http://127.0.0.1:9097`), the external-controller secret, and the mixed port (default `7897`). Settings persist to disk and reload on start.
+The dashboard opens in a Windows window. Closing it keeps capture running in the notification area. Use the tray menu to reopen the window, open it in a browser, or exit NetScope.
 
-The process self-elevates: a non-elevated launch relaunches itself once with an administrator token (declining the UAC prompt keeps a degraded Mihomo-only session).
+On the first run, open Settings and enter the controller URL (default `http://127.0.0.1:9097`), the external-controller secret, and the mixed port (default `7897`). Settings persist to disk and reload on start.
+
+The desktop window runs with user privileges and starts a separate collector that requests administrator privileges for ETW. Declining UAC starts the collector with reduced capture capabilities. To start only the collector, run `FlowLedger.Web.exe --headless` and open `http://127.0.0.1:8940`.
 
 ## Configuration
 
