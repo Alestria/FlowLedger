@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("FlowLedger.Web")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.2.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.2.0-alpha+c5fadda46b9b4743c1d08d93d1950378e0191e1f")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.2.0-alpha+272cd5b0aabc390108336885db16b7e46b189028")]
 [assembly: System.Reflection.AssemblyProductAttribute("FlowLedger")]
 [assembly: System.Reflection.AssemblyTitleAttribute("FlowLedger.Web")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.2.0.0")]

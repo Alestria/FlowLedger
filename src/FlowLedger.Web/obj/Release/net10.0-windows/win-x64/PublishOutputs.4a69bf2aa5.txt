@@ -7,9 +7,6 @@ D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\arm64\msdia140.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\TraceReloggerLib.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\Dia2Lib.dll
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\WebView2-LICENSE.txt
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\WebView2-NOTICE.txt
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\runtimes\win-x64\native\WebView2Loader.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\FlowLedger.Web.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\FlowLedger.Web.deps.json
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\FlowLedger.Web.runtimeconfig.json
@@ -426,15 +423,10 @@ D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\SQLitePCLRaw.batteries_v2.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\SQLitePCLRaw.core.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\SQLitePCLRaw.provider.e_sqlite3.dll
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\WebView2Loader.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\e_sqlite3.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\FlowLedger.Application.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\FlowLedger.Domain.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\FlowLedger.Infrastructure.Windows.dll
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\Microsoft.Web.WebView2.Core.dll
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\Microsoft.Web.WebView2.WinForms.dll
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\FlowLedger.Application.pdb
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\FlowLedger.Infrastructure.Windows.pdb
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\FlowLedger.Domain.pdb
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\Microsoft.Web.WebView2.Core.xml
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\dist-folder\Microsoft.Web.WebView2.WinForms.xml

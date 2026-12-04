@@ -9,10 +9,7 @@
       "FlowLedger.Web/0.2.0-alpha": {
         "dependencies": {
           "FlowLedger.Application": "0.2.0-alpha",
-          "FlowLedger.Infrastructure.Windows": "0.2.0-alpha",
-          "Microsoft.Web.WebView2": "1.0.3912.50",
-          "Microsoft.Web.WebView2.Core": "1.0.3912.50",
-          "Microsoft.Web.WebView2.WinForms": "1.0.3912.50"
+          "FlowLedger.Infrastructure.Windows": "0.2.0-alpha"
         },
         "runtime": {
           "FlowLedger.Web.dll": {}
@@ -57,25 +54,6 @@
           "lib/netstandard2.0/TraceReloggerLib.dll": {
             "assemblyVersion": "0.0.0.0",
             "fileVersion": "0.0.0.0"
-          }
-        }
-      },
-      "Microsoft.Web.WebView2/1.0.3912.50": {
-        "runtimeTargets": {
-          "runtimes/win-arm64/native/WebView2Loader.dll": {
-            "rid": "win-arm64",
-            "assetType": "native",
-            "fileVersion": "1.0.3912.50"
-          },
-          "runtimes/win-x64/native/WebView2Loader.dll": {
-            "rid": "win-x64",
-            "assetType": "native",
-            "fileVersion": "1.0.3912.50"
-          },
-          "runtimes/win-x86/native/WebView2Loader.dll": {
-            "rid": "win-x86",
-            "assetType": "native",
-            "fileVersion": "1.0.3912.50"
           }
         }
       },
@@ -301,22 +279,6 @@
             "fileVersion": "0.2.0.0"
           }
         }
-      },
-      "Microsoft.Web.WebView2.Core/1.0.3912.50": {
-        "runtime": {
-          "Microsoft.Web.WebView2.Core.dll": {
-            "assemblyVersion": "1.0.3912.50",
-            "fileVersion": "1.0.3912.50"
-          }
-        }
-      },
-      "Microsoft.Web.WebView2.WinForms/1.0.3912.50": {
-        "runtime": {
-          "Microsoft.Web.WebView2.WinForms.dll": {
-            "assemblyVersion": "1.0.3912.50",
-            "fileVersion": "1.0.3912.50"
-          }
-        }
       }
     }
   },
@@ -346,13 +308,6 @@
       "sha512": "sha512-uqiUXrXzIuVqm7h3G9Sr+HuwY8LNKqRDt/yHMOAOFGvzySX7ZVTgFiO0LUKFO+c92qYCn0Gml838quCOfai7RA==",
       "path": "microsoft.diagnostics.tracing.traceevent/4.0.0",
       "hashPath": "microsoft.diagnostics.tracing.traceevent.4.0.0.nupkg.sha512"
-    },
-    "Microsoft.Web.WebView2/1.0.3912.50": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-mEIKZDSmb6CxGWKoxaxTSJ0yi0DD2zp29TA7kJY2GdanuH3c5aYruwfqsm3OsYn/h2hUhybQZvfbxyZe4O+X4Q==",
-      "path": "microsoft.web.webview2/1.0.3912.50",
-      "hashPath": "microsoft.web.webview2.1.0.3912.50.nupkg.sha512"
     },
     "SQLite/3.53.4": {
       "type": "package",
@@ -401,16 +356,6 @@
     },
     "FlowLedger.Infrastructure.Windows/0.2.0-alpha": {
       "type": "project",
-      "serviceable": false,
-      "sha512": ""
-    },
-    "Microsoft.Web.WebView2.Core/1.0.3912.50": {
-      "type": "reference",
-      "serviceable": false,
-      "sha512": ""
-    },
-    "Microsoft.Web.WebView2.WinForms/1.0.3912.50": {
-      "type": "reference",
       "serviceable": false,
       "sha512": ""
     }

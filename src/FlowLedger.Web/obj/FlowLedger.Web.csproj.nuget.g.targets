@@ -2,6 +2,5 @@
 <Project ToolsVersion="14.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ImportGroup Condition=" '$(ExcludeRestorePackageImports)' != 'true' ">
     <Import Project="$(NuGetPackageRoot)sqlite\3.53.4\buildTransitive\net9.0\SQLite.targets" Condition="Exists('$(NuGetPackageRoot)sqlite\3.53.4\buildTransitive\net9.0\SQLite.targets')" />
-    <Import Project="$(NuGetPackageRoot)microsoft.web.webview2\1.0.3912.50\buildTransitive\Microsoft.Web.WebView2.targets" Condition="Exists('$(NuGetPackageRoot)microsoft.web.webview2\1.0.3912.50\buildTransitive\Microsoft.Web.WebView2.targets')" />
   </ImportGroup>
 </Project>

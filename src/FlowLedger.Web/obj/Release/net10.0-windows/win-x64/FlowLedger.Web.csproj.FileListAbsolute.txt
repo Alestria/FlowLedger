@@ -460,12 +460,6 @@ D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\obj\Release\net10.0-windows\win-x64\FlowLedger.Web.pdb
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\obj\Release\net10.0-windows\win-x64\FlowLedger.Web.genruntimeconfig.cache
 D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\obj\Release\net10.0-windows\win-x64\ref\FlowLedger.Web.dll
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\bin\Release\net10.0-windows\win-x64\runtimes\win-x64\native\WebView2Loader.dll
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\bin\Release\net10.0-windows\win-x64\WebView2Loader.dll
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\bin\Release\net10.0-windows\win-x64\Microsoft.Web.WebView2.Core.dll
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\bin\Release\net10.0-windows\win-x64\Microsoft.Web.WebView2.WinForms.dll
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\bin\Release\net10.0-windows\win-x64\Microsoft.Web.WebView2.Core.xml
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\bin\Release\net10.0-windows\win-x64\Microsoft.Web.WebView2.WinForms.xml
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\obj\Release\net10.0-windows\win-x64\compressed\7d7hjxdsyi-{0}-6acy0mk5ko-6acy0mk5ko.gz
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\obj\Release\net10.0-windows\win-x64\compressed\cw49mg6mcp-{0}-bu7kjz2pil-bu7kjz2pil.gz
-D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\obj\Release\net10.0-windows\win-x64\compressed\ioncnnqxu2-{0}-dtmw0z84vj-dtmw0z84vj.gz
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\obj\Release\net10.0-windows\win-x64\compressed\7d7hjxdsyi-{0}-sxsrnb1jgd-sxsrnb1jgd.gz
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\obj\Release\net10.0-windows\win-x64\compressed\cw49mg6mcp-{0}-jkknr53e5z-jkknr53e5z.gz
+D:\Users\Alestria\Documents\deepseek-harness\default-workspace\repos\FlowLedger\src\FlowLedger.Web\obj\Release\net10.0-windows\win-x64\compressed\ioncnnqxu2-{0}-qoc5vadm68-qoc5vadm68.gz

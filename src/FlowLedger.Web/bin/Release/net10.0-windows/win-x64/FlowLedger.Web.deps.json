@@ -11,9 +11,6 @@
         "dependencies": {
           "FlowLedger.Application": "0.2.0-alpha",
           "FlowLedger.Infrastructure.Windows": "0.2.0-alpha",
-          "Microsoft.Web.WebView2": "1.0.3912.50",
-          "Microsoft.Web.WebView2.Core": "1.0.3912.50",
-          "Microsoft.Web.WebView2.WinForms": "1.0.3912.50",
           "runtimepack.Microsoft.NETCore.App.Runtime.win-x64": "10.0.15",
           "runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64": "10.0.15",
           "runtimepack.Microsoft.AspNetCore.App.Runtime.win-x64": "10.0.15"
@@ -1476,13 +1473,6 @@
           }
         }
       },
-      "Microsoft.Web.WebView2/1.0.3912.50": {
-        "native": {
-          "runtimes/win-x64/native/WebView2Loader.dll": {
-            "fileVersion": "1.0.3912.50"
-          }
-        }
-      },
       "SQLite/3.53.4": {
         "native": {
           "runtimes/win-x64/native/e_sqlite3.dll": {
@@ -1558,22 +1548,6 @@
             "fileVersion": "0.2.0.0"
           }
         }
-      },
-      "Microsoft.Web.WebView2.Core/1.0.3912.50": {
-        "runtime": {
-          "Microsoft.Web.WebView2.Core.dll": {
-            "assemblyVersion": "1.0.3912.50",
-            "fileVersion": "1.0.3912.50"
-          }
-        }
-      },
-      "Microsoft.Web.WebView2.WinForms/1.0.3912.50": {
-        "runtime": {
-          "Microsoft.Web.WebView2.WinForms.dll": {
-            "assemblyVersion": "1.0.3912.50",
-            "fileVersion": "1.0.3912.50"
-          }
-        }
       }
     }
   },
@@ -1618,13 +1592,6 @@
       "sha512": "sha512-uqiUXrXzIuVqm7h3G9Sr+HuwY8LNKqRDt/yHMOAOFGvzySX7ZVTgFiO0LUKFO+c92qYCn0Gml838quCOfai7RA==",
       "path": "microsoft.diagnostics.tracing.traceevent/4.0.0",
       "hashPath": "microsoft.diagnostics.tracing.traceevent.4.0.0.nupkg.sha512"
-    },
-    "Microsoft.Web.WebView2/1.0.3912.50": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-mEIKZDSmb6CxGWKoxaxTSJ0yi0DD2zp29TA7kJY2GdanuH3c5aYruwfqsm3OsYn/h2hUhybQZvfbxyZe4O+X4Q==",
-      "path": "microsoft.web.webview2/1.0.3912.50",
-      "hashPath": "microsoft.web.webview2.1.0.3912.50.nupkg.sha512"
     },
     "SQLite/3.53.4": {
       "type": "package",
@@ -1673,16 +1640,6 @@
     },
     "FlowLedger.Infrastructure.Windows/0.2.0-alpha": {
       "type": "project",
-      "serviceable": false,
-      "sha512": ""
-    },
-    "Microsoft.Web.WebView2.Core/1.0.3912.50": {
-      "type": "reference",
-      "serviceable": false,
-      "sha512": ""
-    },
-    "Microsoft.Web.WebView2.WinForms/1.0.3912.50": {
-      "type": "reference",
       "serviceable": false,
       "sha512": ""
     }

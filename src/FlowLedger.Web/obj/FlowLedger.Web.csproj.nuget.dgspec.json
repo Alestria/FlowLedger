@@ -1144,13 +1144,6 @@
         "net10.0-windows": {
           "framework": "net10.0-windows7.0",
           "targetAlias": "net10.0-windows",
-          "dependencies": {
-            "Microsoft.Web.WebView2": {
-              "target": "Package",
-              "version": "[1.0.3912.50, )",
-              "generatePathProperty": true
-            }
-          },
           "imports": [
             "net461",
             "net462",

@@ -19,7 +19,8 @@ using FlowLedger.Web;
 
 // Self-elevation: the Mihomo listener rows and the ETW layer are only fully visible
 // to an elevated process, so a non-elevated launch relaunches itself once with runas.
-// Declining the UAC prompt falls through to degraded Clash-only operation.
+// Original arguments are preserved (minus our own marker) so tray/headless behaviour
+// survives the restart. Declining the UAC prompt falls through to degraded mode.
 if (OperatingSystem.IsWindows() && !args.Contains("--elevated"))
 {
     using var currentIdentity = System.Security.Principal.WindowsIdentity.GetCurrent();
@@ -29,9 +30,11 @@ if (OperatingSystem.IsWindows() && !args.Contains("--elevated"))
     {
         try
         {
+            var carried = string.Join(' ', args.Where(argument => argument != "--elevated"));
+            var arguments = carried.Length == 0 ? "--elevated" : $"{carried} --elevated";
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exePath)
             {
-                Arguments = args.Contains("--tray") ? "--elevated --tray" : "--elevated",
+                Arguments = arguments,
                 UseShellExecute = true,
                 Verb = "runas",
                 WorkingDirectory = AppContext.BaseDirectory,
@@ -52,10 +55,14 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     ContentRootPath = AppContext.BaseDirectory,
     WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot"),
 });
+// The dashboard port is picked dynamically: other software (proxy cores, IDE servers)
+// may already hold 8940, and binding failures look like "connection refused" to the user.
+var dashboardPort = FindFreeLoopbackPort(8940);
+var dashboardAddress = $"http://127.0.0.1:{dashboardPort}";
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 // Content/Web roots are pinned to the executable directory above so any launcher CWD works.
-builder.WebHost.UseUrls("http://127.0.0.1:8940");
+builder.WebHost.UseUrls(dashboardAddress);
 var app = builder.Build();
 app.Use((context, next) =>
 {
@@ -733,10 +740,12 @@ string AppPathFor(string app)
     return "";
 }
 
-// ---------- tray mode: real desktop app behaviour (used by the published exe) ----------
+// ---------- tray mode: the default desktop behaviour of the published exe ----------
+// `--headless` keeps the plain server behaviour (used for development and tests);
+// every other launch shows the tray icon and opens the dashboard once.
 
 var hostTask = app.RunAsync();
-if (args.Contains("--tray"))
+if (!args.Contains("--headless"))
 {
     using var notifyIcon = new System.Windows.Forms.NotifyIcon
     {
@@ -754,13 +763,35 @@ if (args.Contains("--tray"))
     });
     notifyIcon.ContextMenuStrip = menu;
     notifyIcon.DoubleClick += (_, _) => OpenDashboard();
+    OpenDashboard();
     System.Windows.Forms.Application.Run();
 }
 await hostTask;
 
-static void OpenDashboard()
+static int FindFreeLoopbackPort(int preferred)
 {
-    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:8940") { UseShellExecute = true }); }
+    for (var offset = 0; offset < 20; offset++)
+    {
+        var candidate = preferred + offset;
+        try
+        {
+            var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, candidate);
+            probe.Start();
+            probe.Stop();
+            return candidate;
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            // Port busy; try the next one.
+        }
+    }
+
+    return preferred;
+}
+
+void OpenDashboard(string? address = null)
+{
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address ?? dashboardAddress) { UseShellExecute = true }); }
     catch { /* browser unavailable; nothing to do */ }
 }
 

@@ -7,303 +7,247 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <a class="skip-link" href="#workspace-content">跳到主要内容</a>
-  <aside class="sidebar">
+  <div class="backdrop"></div>
+  <header>
     <div class="brand">
-      <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div class="logo">◈</div>
       <div>
-        <h1>NetScope</h1>
-        <p>本地网络监测</p>
+        <h1>NetScope <span class="accent">网络行为分析</span></h1>
+        <p class="subtitle">本地流量观测 · Windows 全局层 + Mihomo 代理层</p>
       </div>
     </div>
-    <nav class="page-nav" id="page-nav" aria-label="主导航">
-      <button type="button" class="nav-tab active" data-page="overview" aria-controls="page-overview" aria-current="page">
-        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></svg>总览
-      </button>
-      <button type="button" class="nav-tab" data-page="domains" aria-controls="page-domains">
-        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a16 16 0 0 1 0 18 16 16 0 0 1 0-18Z"/></svg>域名
-      </button>
-      <button type="button" class="nav-tab" data-page="apps" aria-controls="page-apps">
-        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01m3 0h.01"/></svg>应用
-      </button>
-      <button type="button" class="nav-tab" data-page="routing" aria-controls="page-routing">
-        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 12h3a3 3 0 0 0 3-3V8a3 3 0 0 1 3-3h1m-7 7a3 3 0 0 1 3 3v1a3 3 0 0 0 3 3h1"/></svg>规则
-      </button>
-      <button type="button" class="nav-tab" data-page="live" aria-controls="page-live">
-        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg>实时连接
-      </button>
-      <button type="button" class="nav-tab" data-page="quality" aria-controls="page-quality">
-        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 7 3v5c0 4.2-2.8 7.6-7 10-4.2-2.4-7-5.8-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg>数据质量
-      </button>
-    </nav>
-  </aside>
+    <div class="header-right">
+      <div class="status-chip" id="state-chip"><span class="dot"></span><span id="state-text">连接中…</span></div>
+      <button class="ghost-btn" id="settings-btn" title="设置">⚙</button>
+    </div>
+  </header>
 
-  <div class="workspace">
-    <header class="workspace-topbar">
-      <div class="local-label">
-        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>
-        数据保存在本机
-      </div>
-      <div class="header-right">
-        <div class="status-chip" id="state-chip" role="status">
-          <span class="dot" aria-hidden="true"></span><span id="state-text">连接中…</span>
+  <nav class="page-nav" id="page-nav">
+    <button class="nav-tab active" data-page="overview">01 总览</button>
+    <button class="nav-tab" data-page="domains">02 域名</button>
+    <button class="nav-tab" data-page="apps">03 应用</button>
+    <button class="nav-tab" data-page="routing">04 规则</button>
+    <button class="nav-tab" data-page="live">05 实时连接</button>
+    <button class="nav-tab" data-page="quality">06 数据质量</button>
+  </nav>
+
+  <main>
+    <!-- ============ 01 总览 ============ -->
+    <section class="page active" id="page-overview">
+      <section class="cards" id="metric-cards">
+        <div class="card metric">
+          <div class="metric-head"><span class="metric-label">今日连接</span><span class="metric-icon" data-icon="flow"></span></div>
+          <div class="metric-value" id="today-conns">—</div>
+          <div class="metric-unit">自本地时间零点起</div>
         </div>
-        <button type="button" class="ghost-btn settings-btn" id="settings-btn" aria-haspopup="dialog" title="连接设置">
-          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg><span>设置</span>
-        </button>
-      </div>
-    </header>
-
-    <main id="workspace-content" tabindex="-1">
-      <section class="page active" id="page-overview" aria-labelledby="overview-title">
-        <div class="page-heading">
-          <h2 id="overview-title">流量总览</h2>
-          <p>Windows ETW 与 Mihomo 本机观测</p>
+        <div class="card metric">
+          <div class="metric-head"><span class="metric-label">今日流量</span><span class="metric-icon" data-icon="db"></span></div>
+          <div class="metric-value" id="today-traffic">—</div>
+          <div class="metric-unit">下载 + 上传</div>
         </div>
-
-        <section class="cards" id="metric-cards" aria-label="流量指标">
-          <div class="card metric">
-            <div class="metric-head"><span class="metric-label">今日流量事件</span><span class="metric-icon" data-icon="flow" aria-hidden="true"></span></div>
-            <div class="metric-value" id="today-conns">—</div>
-            <div class="metric-unit">当地时间零点起</div>
-          </div>
-          <div class="card metric metric-primary">
-            <div class="metric-head"><span class="metric-label">今日流量</span><span class="metric-icon" data-icon="db" aria-hidden="true"></span></div>
-            <div class="metric-value" id="today-traffic">—</div>
-            <div class="metric-unit">已记账 · 下载 + 上传</div>
-          </div>
-          <div class="card metric">
-            <div class="metric-head"><span class="metric-label">活跃域名</span><span class="metric-icon" data-icon="globe" aria-hidden="true"></span></div>
-            <div class="metric-value" id="today-domains">—</div>
-            <div class="metric-unit">今日去重</div>
-          </div>
-          <div class="card metric">
-            <div class="metric-head"><span class="metric-label">活跃应用</span><span class="metric-icon" data-icon="apps" aria-hidden="true"></span></div>
-            <div class="metric-value" id="today-apps">—</div>
-            <div class="metric-unit">今日去重</div>
-          </div>
-          <div class="card metric">
-            <div class="metric-head"><span class="metric-label">活动连接</span><span class="metric-icon" data-icon="pulse" aria-hidden="true"></span></div>
-            <div class="metric-value" id="active-count">—</div>
-            <div class="metric-unit">Mihomo 实时</div>
-          </div>
-          <div class="card metric">
-            <div class="metric-head"><span class="metric-label">Mihomo 日志</span><span class="metric-icon" data-icon="shield" aria-hidden="true"></span></div>
-            <div class="metric-value small" id="conn-results">—</div>
-            <div class="metric-unit">匹配 / 拦截 / 失败</div>
-          </div>
-        </section>
-
-        <div class="overview-charts">
-          <section class="card trend-card" aria-labelledby="trend-title">
-            <div class="card-title chart-title">
-              <div><h3 id="trend-title">流量趋势</h3><span class="hint" id="trend-range-hint">今日</span></div>
-              <div class="chart-controls">
-                <label class="sr-only" for="range-select">时间范围</label>
-                <select class="range-select" id="range-select" title="时间范围">
-                  <option value="today" selected>今日</option>
-                  <option value="15">最近 15 分钟</option>
-                  <option value="60">最近 1 小时</option>
-                  <option value="360">最近 6 小时</option>
-                </select>
-                <label class="sr-only" for="bucket-select">按时间聚合</label>
-                <select class="range-select" id="bucket-select" title="按时间聚合">
-                  <option value="0" selected>自动粒度</option>
-                  <option value="60">1 分钟</option>
-                  <option value="300">5 分钟</option>
-                  <option value="3600">1 小时</option>
-                </select>
-              </div>
-            </div>
-            <div class="live-badges" aria-label="实时速率">
-              <span class="badge badge-down"><span>下载</span><span id="live-down">↓ —</span></span>
-              <span class="badge badge-up"><span>上传</span><span id="live-up">↑ —</span></span>
-            </div>
-            <canvas id="trend-chart" height="260" role="img" aria-label="所选时段的下载和上传流量趋势"></canvas>
-          </section>
-
-          <section class="card ratio-card" aria-labelledby="ratio-title">
-            <div class="card-title"><h3 id="ratio-title">流量路径</h3><span class="hint">所选时段 · 按字节</span></div>
-            <canvas id="ratio-chart" height="200" role="img" aria-label="代理、直连和未识别路由的流量占比"></canvas>
-            <div id="ratio-legend" class="ratio-legend"></div>
-          </section>
+        <div class="card metric">
+          <div class="metric-head"><span class="metric-label">活跃域名</span><span class="metric-icon" data-icon="globe"></span></div>
+          <div class="metric-value" id="today-domains">—</div>
+          <div class="metric-unit">今日去重</div>
         </div>
-
-        <div class="overview-grid">
-          <section class="card">
-            <div class="card-title"><h3>域名排行</h3><span class="hint">今日 · 按流量</span></div>
-            <div id="host-list" class="bar-list"><div class="empty">等待数据…</div></div>
-          </section>
-          <section class="card">
-            <div class="card-title"><h3>应用排行</h3><span class="hint">今日 · 按流量</span></div>
-            <div id="app-list" class="bar-list"><div class="empty">等待数据…</div></div>
-          </section>
+        <div class="card metric">
+          <div class="metric-head"><span class="metric-label">活跃应用</span><span class="metric-icon" data-icon="apps"></span></div>
+          <div class="metric-value" id="today-apps">—</div>
+          <div class="metric-unit">今日去重</div>
+        </div>
+        <div class="card metric">
+          <div class="metric-head"><span class="metric-label">活动连接</span><span class="metric-icon" data-icon="pulse"></span></div>
+          <div class="metric-value" id="active-count">—</div>
+          <div class="metric-unit">当前实时</div>
+        </div>
+        <div class="card metric">
+          <div class="metric-head"><span class="metric-label">连接结果</span><span class="metric-icon" data-icon="shield"></span></div>
+          <div class="metric-value small" id="conn-results">—</div>
+          <div class="metric-unit">发起 / 拦截 / 失败</div>
         </div>
       </section>
 
-      <section class="page" id="page-domains" aria-labelledby="domains-title">
-        <div class="page-heading"><h2 id="domains-title">域名分析</h2></div>
-        <div class="grid-2">
-          <section class="card">
-            <div class="card-title"><h3>域名事件排行</h3><span class="hint">今日 · 按流量事件数</span></div>
-            <div id="domain-count-list" class="bar-list"><div class="empty">等待数据…</div></div>
-          </section>
-          <section class="card">
-            <div class="card-title"><h3>域名流量排行</h3><span class="hint">今日 · 按总流量</span></div>
-            <div class="chart-legend"><span class="legend-down">下载</span><span class="legend-up">上传</span></div>
-            <div id="domain-traffic-list" class="bar-list"><div class="empty">等待数据…</div></div>
-          </section>
+      <section class="card">
+        <div class="card-title">流量趋势 <span class="hint" id="trend-range-hint">今日</span>
+          <span class="chart-controls">
+            <select class="range-select" id="range-select" title="时间范围">
+              <option value="today" selected>今日</option>
+              <option value="15">最近 15 分钟</option>
+              <option value="60">最近 1 小时</option>
+              <option value="360">最近 6 小时</option>
+            </select>
+            <select class="range-select" id="bucket-select" title="分桶粒度">
+              <option value="0" selected>自动</option>
+              <option value="60">1 分钟</option>
+              <option value="300">5 分钟</option>
+              <option value="3600">1 小时</option>
+            </select>
+            <span class="live-badges"><span class="badge badge-down" id="live-down">↓ —</span><span class="badge badge-up" id="live-up">↑ —</span></span>
+          </span>
         </div>
+        <canvas id="trend-chart" height="260"></canvas>
+      </section>
+
+      <div class="overview-grid">
         <section class="card">
-          <div class="card-title">
-            <h3>域名访问历史</h3><span class="hint">近 7 天 · Mihomo</span>
-            <button type="button" class="ghost-btn export-btn" id="export-domain-csv">导出域名 CSV</button>
-          </div>
-          <div class="chart-legend" aria-hidden="true"><span class="legend-down">下载</span><span class="legend-up">上传</span></div>
-          <canvas id="domain-history-chart" height="150" role="img" aria-label="近 7 天域名每日下载和上传流量"></canvas>
-          <div id="domain-history-top" class="bar-list history-list"><div class="empty">等待数据…</div></div>
+          <div class="card-title">域名排行 <span class="hint">今日 · 点击跳转域名页</span></div>
+          <div id="host-list" class="bar-list"><div class="empty">等待数据…</div></div>
         </section>
-      </section>
+        <section class="card">
+          <div class="card-title">应用排行 <span class="hint">今日 · 点击跳转应用页</span></div>
+          <div id="app-list" class="bar-list"><div class="empty">等待数据…</div></div>
+        </section>
+      </div>
 
-      <section class="page" id="page-apps" aria-labelledby="apps-title">
-        <div class="page-heading"><h2 id="apps-title">应用分析</h2></div>
-        <div class="grid-2">
-          <section class="card">
-            <div class="card-title"><h3>应用排行</h3><span class="hint">今日 · 按已记账流量</span></div>
-            <div id="apps-rank-list" class="bar-list"><div class="empty">等待数据…</div></div>
-          </section>
-          <section class="card">
-            <div class="card-title"><h3>应用流量消耗</h3><span class="hint">ETW · 本次运行累计</span></div>
-            <div id="app-etw-list" class="bar-list"><div class="empty">等待数据…</div></div>
-          </section>
+      <section class="card">
+        <div class="card-title">代理与直连 <span class="hint">范围内字节占比</span></div>
+        <canvas id="ratio-chart" height="200"></canvas>
+        <div id="ratio-legend" class="ratio-legend"></div>
+      </section>
+    </section>
+
+    <!-- ============ 02 域名分析 ============ -->
+    <section class="page" id="page-domains">
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-title">域名次数排行 <span class="hint">今日新建连接数</span></div>
+          <div id="domain-count-list" class="bar-list"><div class="empty">等待数据…</div></div>
+        </section>
+        <section class="card">
+          <div class="card-title">域名流量排行 <span class="hint">今日 · 点击查看详情</span></div>
+          <div id="domain-traffic-list" class="bar-list"><div class="empty">等待数据…</div></div>
+        </section>
+      </div>
+      <section class="card">
+        <div class="card-title">域名访问历史 <span class="hint">近 7 天 · 每日下载 + 上传（蓝=下载 绿=上传）</span>
+          <button class="ghost-btn export-btn" id="export-domain-csv">导出 CSV</button>
         </div>
-        <section class="card table-card">
-          <div class="card-title"><h3 id="apps-recent-title">应用最近事件</h3><span class="hint" id="app-recent-label">按时间倒序</span></div>
-          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="apps-recent-title">
+        <canvas id="domain-history-chart" height="150"></canvas>
+        <div id="domain-history-top" class="bar-list" style="margin-top:16px"><div class="empty">等待数据…</div></div>
+      </section>
+    </section>
+
+    <!-- ============ 03 应用分析 ============ -->
+    <section class="page" id="page-apps">
+      <section class="card">
+        <div class="card-title">应用排行 <span class="hint">今日流量 · 点击查看应用详情</span></div>
+        <div id="apps-rank-list" class="bar-list"><div class="empty">等待数据…</div></div>
+      </section>
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-title">应用流量消耗 <span class="hint">ETW 全局层 · 会话累计</span></div>
+          <div id="app-etw-list" class="bar-list"><div class="empty">等待数据…</div></div>
+        </section>
+        <section class="card">
+          <div class="card-title">应用连接趋势 <span class="hint">最近事件（时间倒序）</span></div>
+          <div class="table-wrap">
             <table>
-              <thead><tr><th scope="col">时间</th><th scope="col">应用</th><th scope="col">域名</th><th scope="col">规则</th><th scope="col" class="num">下载</th><th scope="col" class="num">上传</th></tr></thead>
+              <thead><tr><th>时间</th><th>应用</th><th>域名</th><th>规则</th><th class="num">↓</th><th class="num">↑</th></tr></thead>
               <tbody id="app-recent-body"><tr><td colspan="6" class="empty">暂无数据</td></tr></tbody>
             </table>
           </div>
         </section>
-      </section>
+      </div>
+    </section>
 
-      <section class="page" id="page-routing" aria-labelledby="routing-title">
-        <div class="page-heading"><h2 id="routing-title">路由与规则</h2></div>
-        <div class="grid-2">
-          <section class="card">
-            <div class="card-title"><h3>路由分布</h3><span class="hint">本次运行累计连接数</span></div>
-            <div id="route-dist-list" class="bar-list"><div class="empty">等待数据…</div></div>
-          </section>
-          <section class="card">
-            <div class="card-title"><h3>规则命中排行</h3><span class="hint">Mihomo · 本次运行累计</span></div>
-            <div id="rule-list" class="bar-list"><div class="empty">等待数据…</div></div>
-          </section>
-        </div>
-        <section class="card table-card">
-          <div class="card-title"><h3 id="unmatched-title">无规则标签的连接</h3><span class="hint">当前活动连接</span></div>
-          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="unmatched-title">
-            <table>
-              <thead><tr><th scope="col">域名</th><th scope="col">应用</th><th scope="col">出站</th><th scope="col" class="num">下载</th><th scope="col" class="num">上传</th></tr></thead>
-              <tbody id="unmatched-body"><tr><td colspan="5" class="empty">暂无数据</td></tr></tbody>
-            </table>
-          </div>
-        </section>
-      </section>
-
-      <section class="page" id="page-live" aria-labelledby="live-title">
-        <div class="page-heading"><h2 id="live-title">实时连接</h2></div>
-        <section class="card table-card">
-          <div class="card-title"><h3 id="live-connection-title">当前活动连接</h3><span class="hint">Mihomo · 每 2 秒刷新</span></div>
-          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="live-connection-title">
-            <table>
-              <thead><tr><th scope="col">域名 / 目标</th><th scope="col">应用</th><th scope="col">出站</th><th scope="col">规则</th><th scope="col">通道</th><th scope="col" class="num">下载</th><th scope="col" class="num">上传</th></tr></thead>
-              <tbody id="conn-body"><tr><td colspan="7" class="empty">等待数据…</td></tr></tbody>
-            </table>
-          </div>
+    <!-- ============ 04 规则分析 ============ -->
+    <section class="page" id="page-routing">
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-title">DIRECT / PROXY 分布 <span class="hint">会话累计连接数</span></div>
+          <div id="route-dist-list" class="bar-list"><div class="empty">等待数据…</div></div>
         </section>
         <section class="card">
-          <div class="card-title">
-            <h3>直连端点</h3><span class="hint">ETW · 含疑似代理及未知路径</span>
-            <button type="button" class="ghost-btn export-btn" id="export-csv-btn">导出直连 CSV</button>
-          </div>
-          <div id="direct-list" class="bar-list"><div class="empty">等待数据…</div></div>
+          <div class="card-title">规则命中排行 <span class="hint">mihomo 确认 · 会话累计</span></div>
+          <div id="rule-list" class="bar-list"><div class="empty">等待数据…</div></div>
         </section>
-      </section>
-
-      <section class="page" id="page-quality" aria-labelledby="quality-title">
-        <div class="page-heading"><h2 id="quality-title">数据质量</h2></div>
-        <section class="card quality-overview">
-          <div class="card-title"><h3>采集状态</h3><span class="quality-overall" id="quality-summary"></span><span class="hint quality-time" id="quality-time"></span></div>
-          <div class="quality-grid" id="quality-body"><div class="empty">加载中…</div></div>
-        </section>
-        <div class="grid-2">
-          <section class="card">
-            <div class="card-title"><h3>本机存储与导出</h3></div>
-            <dl class="kv-list">
-              <div class="kv"><dt>连接事件</dt><dd>connections.db · 自动保留 30 天</dd></div>
-              <div class="kv"><dt>历史流量</dt><dd>history.sqlite3</dd></div>
-              <div class="kv"><dt>数据位置</dt><dd><code>%LOCALAPPDATA%\FlowLedger\</code></dd></div>
-            </dl>
-            <div class="data-actions">
-              <div class="export-group">
-                <label class="sr-only" for="export-history-stream">选择历史数据类型</label>
-                <select class="range-select" id="export-history-stream">
-                  <option value="proxy-hosts">域名</option>
-                  <option value="applications">ETW 应用</option>
-                  <option value="proxy-rules">规则</option>
-                  <option value="proxy-routes">路由</option>
-                </select>
-                <button type="button" class="ghost-btn" id="export-all-csv">导出历史 CSV</button>
-              </div>
-              <button type="button" class="ghost-btn" id="open-settings" aria-haspopup="dialog">连接设置</button>
-            </div>
-          </section>
-          <section class="card">
-            <div class="card-title"><h3>采集说明</h3></div>
-            <ul class="notices" id="quality-notices"></ul>
-          </section>
+      </div>
+      <section class="card">
+        <div class="card-title">未匹配规则的连接 <span class="hint">当前活动连接中无规则标签的（DIRECT 兜底）</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>域名</th><th>应用</th><th>出站</th><th class="num">↓</th><th class="num">↑</th></tr></thead>
+            <tbody id="unmatched-body"><tr><td colspan="5" class="empty">暂无数据</td></tr></tbody>
+          </table>
         </div>
       </section>
-    </main>
+    </section>
 
-    <footer><span id="capture-state"></span></footer>
-  </div>
+    <!-- ============ 05 实时连接 ============ -->
+    <section class="page" id="page-live">
+      <section class="card">
+        <div class="card-title">当前活跃连接 <span class="hint">每 2 秒刷新 · 点击域名或应用可下钻</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>域名 / 目标</th><th>应用</th><th>出站</th><th>规则</th><th>通道</th><th class="num">↓</th><th class="num">↑</th></tr></thead>
+            <tbody id="conn-body"><tr><td colspan="7" class="empty">等待数据…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-title">直连端点 <span class="hint">ETW 全局观测 · 不经过代理的连接 · 点击跳转概览说明</span>
+          <button class="ghost-btn export-btn" id="export-csv-btn">导出 CSV</button>
+        </div>
+        <div id="direct-list" class="bar-list"><div class="empty">等待数据…</div></div>
+      </section>
+    </section>
+
+    <!-- ============ 06 数据质量与设置 ============ -->
+    <section class="page" id="page-quality">
+      <section class="card">
+        <div class="card-title">数据质量总览 <span class="hint" id="quality-time"></span></div>
+        <div id="quality-body"><div class="empty">加载中…</div></div>
+      </section>
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-title">采集状态明细</div>
+          <div id="quality-metrics-body"><div class="empty">加载中…</div></div>
+        </section>
+        <section class="card">
+          <div class="card-title">数据保留与备份</div>
+          <div class="kv-list">
+            <div class="kv"><span>连接事件库</span><b>connections.db · 保留 30 天 · 自动清理</b></div>
+            <div class="kv"><span>历史聚合账本</span><b>history.sqlite3 · 域名/应用/规则/出站 四流</b></div>
+            <div class="kv"><span>数据位置</span><b>%LOCALAPPDATA%\FlowLedger\</b></div>
+            <div class="kv"><span>云端依赖</span><b>无 · 全部数据留在本机</b></div>
+            <div class="kv"><span>CSV 导出</span><b><button class="ghost-btn export-btn" id="export-all-csv">导出当前页签历史</button></b></div>
+            <div class="kv"><span>连接设置</span><b><button class="ghost-btn export-btn" id="open-settings">修改 Controller / 密钥</button></b></div>
+          </div>
+        </section>
+      </div>
+      <section class="card">
+        <div class="card-title">说明与提示</div>
+        <ul class="notices" id="quality-notices"></ul>
+      </section>
+    </section>
+  </main>
 
   <div class="modal-backdrop hidden" id="drill">
-    <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="drill-title" tabindex="-1">
+    <div class="modal wide">
       <h2 id="drill-title"></h2>
       <div class="drill-summary" id="drill-summary"></div>
       <div id="drill-tables"></div>
-      <div class="modal-actions"><button type="button" class="ghost-btn" id="drill-close">关闭</button></div>
+      <div class="modal-actions"><button class="ghost-btn" id="drill-close">关闭</button></div>
     </div>
   </div>
 
   <div class="modal-backdrop hidden" id="modal">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
-      <h2 id="settings-title">连接设置</h2>
-      <div class="form-field">
-        <label for="cfg-controller">Mihomo 控制器地址</label>
-        <input id="cfg-controller" type="url" placeholder="http://127.0.0.1:9097" spellcheck="false">
-      </div>
-      <div class="form-field">
-        <label for="cfg-secret">控制器密钥</label>
-        <input id="cfg-secret" type="password" autocomplete="off">
-        <label class="checkbox-row"><input id="cfg-clear-secret" type="checkbox">清除已保存的密钥</label>
-      </div>
-      <div class="form-field">
-        <label for="cfg-port">代理端口</label>
-        <input id="cfg-port" type="number" min="1" max="65535" step="1" inputmode="numeric" placeholder="7897">
-      </div>
-      <p id="cfg-error" class="form-feedback" role="status" aria-live="polite" hidden></p>
+    <div class="modal">
+      <h2>连接设置</h2>
+      <label>Controller 地址</label>
+      <input id="cfg-controller" placeholder="http://127.0.0.1:9097">
+      <label>密钥 (Secret)</label>
+      <input id="cfg-secret" type="password" placeholder="Clash Verge Rev 外部控制密钥">
+      <label>代理端口</label>
+      <input id="cfg-port" type="number" placeholder="7897">
       <div class="modal-actions">
-        <button type="button" class="ghost-btn" id="cfg-cancel">取消</button>
-        <button type="button" class="primary-btn" id="cfg-save">保存并连接</button>
+        <button class="ghost-btn" id="cfg-cancel">取消</button>
+        <button class="primary-btn" id="cfg-save">保存并连接</button>
       </div>
     </div>
   </div>
 
-  <div class="export-feedback" id="export-feedback" role="status" aria-live="polite"></div>
+  <footer>NetScope · 数据仅保存在本机 · <span id="capture-state"></span></footer>
   <script src="app.js"></script>
 </body>
 </html>
