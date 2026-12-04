@@ -6,18 +6,10 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3912.50" GeneratePathProperty="true" />
     <ProjectReference Include="../FlowLedger.Application/FlowLedger.Application.csproj" />
     <ProjectReference Include="../FlowLedger.Infrastructure.Windows/FlowLedger.Infrastructure.Windows.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Update="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="$(PkgMicrosoft_Web_WebView2)\LICENSE.txt" Link="WebView2-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(PkgMicrosoft_Web_WebView2)\NOTICE.txt" Link="WebView2-NOTICE.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
-    <ItemGroup>
-      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
-    </ItemGroup>
-  </Target>
 </Project>

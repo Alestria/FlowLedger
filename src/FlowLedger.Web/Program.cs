@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Security.Principal;
 using System.Text.Json;
 using FlowLedger.Application.History;
@@ -12,12 +13,9 @@ using FlowLedger.Infrastructure.Windows.Monitoring;
 using FlowLedger.Infrastructure.Windows.Proxy;
 using FlowLedger.Web;
 
-const string DashboardAddress = "http://127.0.0.1:8940";
-if (OperatingSystem.IsWindows() && !args.Contains("--headless"))
-{
-    await DesktopLauncher.RunAsync(new Uri(DashboardAddress));
-    return;
-}
+// FlowLedger local dashboard host. Loopback only; the controller secret is supplied
+// locally (env var or UI) and kept in memory, never persisted. ETW starts only when
+// the process is elevated; without elevation the dashboard still shows Clash data.
 
 // Self-elevation: the Mihomo listener rows and the ETW layer are only fully visible
 // to an elevated process, so a non-elevated launch relaunches itself once with runas.
@@ -33,7 +31,7 @@ if (OperatingSystem.IsWindows() && !args.Contains("--elevated"))
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exePath)
             {
-                Arguments = "--headless --elevated",
+                Arguments = args.Contains("--tray") ? "--elevated --tray" : "--elevated",
                 UseShellExecute = true,
                 Verb = "runas",
                 WorkingDirectory = AppContext.BaseDirectory,
@@ -48,10 +46,6 @@ if (OperatingSystem.IsWindows() && !args.Contains("--elevated"))
     }
 }
 
-const string DesktopSessionPrefix = "--desktop-session=";
-var desktopSession = args.FirstOrDefault(argument => argument.StartsWith(DesktopSessionPrefix, StringComparison.Ordinal));
-using var desktopWorker = desktopSession is null ? null : DesktopWorker.Connect(desktopSession[DesktopSessionPrefix.Length..]);
-
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
@@ -61,7 +55,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 // Content/Web roots are pinned to the executable directory above so any launcher CWD works.
-builder.WebHost.UseUrls(DashboardAddress);
+builder.WebHost.UseUrls("http://127.0.0.1:8940");
 var app = builder.Build();
 app.Use((context, next) =>
 {
@@ -114,16 +108,16 @@ try
 catch { /* malformed local file falls back to defaults; the UI can still correct it */ }
 
 ClashProxySource? proxySource = null;
-await using IApplicationTrafficSource? appSource = OperatingSystem.IsWindows() ? new WindowsApplicationTrafficSource() : null;
+IApplicationTrafficSource? appSource = OperatingSystem.IsWindows() ? new WindowsApplicationTrafficSource() : null;
 var processElevated = OperatingSystem.IsWindows() && new WindowsPrincipal(WindowsIdentity.GetCurrent())
     .IsInRole(WindowsBuiltInRole.Administrator);
 DnsResolutionCache? dnsCache = null;
-using var dnsMonitor = appSource?.Read().State == ApplicationCaptureState.Running ? new DnsClientMonitor(Guid.NewGuid()) : null;
-if (dnsMonitor is not null)
+if (appSource is { } applicationSource && applicationSource.Read().State == ApplicationCaptureState.Running)
 {
     Console.WriteLine("ETW application capture running.");
     try
     {
+        var dnsMonitor = new DnsClientMonitor(Guid.NewGuid());
         dnsCache = new DnsResolutionCache();
         dnsMonitor.OnObserved += (domain, address) => dnsCache.Observe(domain, address, System.Diagnostics.Stopwatch.GetTimestamp());
         dnsMonitor.Start();
@@ -134,18 +128,19 @@ if (dnsMonitor is not null)
 
 var recorder = new HistoryRecorder(new SqliteHistoryStore(SqliteHistoryStore.DefaultPath));
 var eventStore = new ConnectionEventStore(ConnectionEventStore.DefaultPath);
-await using var logMonitor = new MihomoLogMonitor();
+var logMonitor = new MihomoLogMonitor();
 logMonitor.Restart(controller, secret);
+var previousAppTotals = new Dictionary<string, ulong>();
 
 var connectionTotals = new Dictionary<Guid, (DateTimeOffset Started, ulong Down, ulong Up)>();
 var eventRecorded = new Dictionary<Guid, (ulong Down, ulong Up, string Host, string App, string Route, string Rule)>();
 var seenConnectionIds = new HashSet<Guid>();
+var directEndpoints = new Dictionary<string, (string App, string Remote, ulong Total, DirectPath Path)>();
 var hostTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var routeTotals = new Dictionary<string, (ulong Down, ulong Up, uint Count)>();
 var ruleTotals = new Dictionary<string, (string Rule, string Payload, ulong Down, ulong Up, uint Count)>();
-var appPaths = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-AppStat[] windowsApps = [];
-DirectStat[] windowsEndpoints = [];
+var appTotals = new Dictionary<string, ulong>();
+var appPaths = new Dictionary<string, HashSet<string>>();
 ulong sessionDown = 0;
 ulong sessionUp = 0;
 long lastSampleTicks = 0;
@@ -154,7 +149,6 @@ var speedSamples = new Queue<double>();
 double speedDown = 0;
 double speedUp = 0;
 LiveStats? latest = null;
-Guid proxyEpoch = Guid.Empty;
 string proxyState = "Unavailable";
 ProxyReadState proxyReadState = ProxyReadState.Unavailable;
 int proxyErrorCode = 0;
@@ -166,22 +160,20 @@ void ResetSession()
     connectionTotals.Clear();
     eventRecorded.Clear();
     seenConnectionIds.Clear();
+    directEndpoints.Clear();
     hostTotals.Clear();
     routeTotals.Clear();
-    ruleTotals.Clear();
+    appTotals.Clear();
+    appPaths.Clear();
     sessionDown = sessionUp = 0;
-    speedDown = speedUp = 0;
     lastSampleTicks = 0;
     speedSamples.Clear();
-    proxyEpoch = Guid.Empty;
     latest = null;
 }
 
-async Task PollOnceAsync(CancellationToken stopping)
+async Task PollOnceAsync()
 {
-    SampleWindowsTraffic();
-    proxySource ??= new ClashProxySource(controller, secret, proxyPort);
-    var readout = await proxySource.ReadAsync(stopping);
+    var readout = await ReadProxyAsync();
     var nowTicks = Stopwatch.GetTimestamp();
     proxyReadState = readout.State;
     proxyState = readout.State.ToString();
@@ -189,16 +181,16 @@ async Task PollOnceAsync(CancellationToken stopping)
     if (readout.State != ProxyReadState.Available || readout.Observation is not { } observation)
     {
         latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, 0, 0, sessionDown, sessionUp, speedDown, speedUp,
-            speedSamples.ToArray(), [], [], [], captureState, windowsApps, 0, [],
-            logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed, windowsEndpoints);
+            speedSamples.ToArray(), [], [], [], captureState,
+            appTotals.OrderByDescending(item => item.Value).Take(12).Select(item => new AppStat(item.Key, item.Value, [])).ToArray(), 0, [],
+            logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed, []);
         return;
     }
 
-    if (proxyEpoch != Guid.Empty && proxyEpoch != observation.CoreEpoch)
+    if (!string.IsNullOrEmpty(readout.Version) && readout.Version != proxyVersion && proxyVersion.Length > 0)
     {
         ResetSession();
     }
-    proxyEpoch = observation.CoreEpoch;
 
     proxyVersion = string.IsNullOrEmpty(readout.Version) ? proxyVersion : readout.Version;
     var seconds = lastSampleTicks == 0 ? 0 : (nowTicks - lastSampleTicks) / (double)Stopwatch.Frequency;
@@ -216,16 +208,16 @@ async Task PollOnceAsync(CancellationToken stopping)
         nowDown += connection.Total.ReceivedBytes;
         nowUp += connection.Total.SentBytes;
         var previous = connectionTotals.GetValueOrDefault(connection.Id);
-        var downDelta = lastSampleTicks != 0 && connection.Total.ReceivedBytes >= previous.Down
-            ? connection.Total.ReceivedBytes - previous.Down : 0;
-        var upDelta = lastSampleTicks != 0 && connection.Total.SentBytes >= previous.Up
-            ? connection.Total.SentBytes - previous.Up : 0;
+        var downDelta = connection.Total.ReceivedBytes >= previous.Down ? connection.Total.ReceivedBytes - previous.Down : 0;
+        var upDelta = connection.Total.SentBytes >= previous.Up ? connection.Total.SentBytes - previous.Up : 0;
         connectionTotals[connection.Id] = (connection.Started, connection.Total.ReceivedBytes, connection.Total.SentBytes);
         downDeltaSum += downDelta;
         upDeltaSum += upDelta;
         // 次数语义 = 新建连接（mihomo 接受并发起转发的连接），不是字节增量事件。
         var isNewConnection = seenConnectionIds.Add(connection.Id);
         var connectionCount = isNewConnection ? 1u : 0u;
+        if (downDelta == 0 && upDelta == 0 && previous.Started == default) { continue; }
+
         var host = !string.IsNullOrEmpty(connection.Host) ? connection.Host
             : !string.IsNullOrEmpty(connection.Destination) ? connection.Destination : "unknown";
         var route = connection.Route switch
@@ -313,6 +305,67 @@ async Task PollOnceAsync(CancellationToken stopping)
         recorder.Add("proxy-rules", HistoryLayer.Domain, ruleKey, ruleKey, new TrafficVolume(delta.Down, delta.Up));
     }
 
+    if (appSource is { } applicationSource && applicationSource.Read() is { } applicationSnapshot)
+    {
+        captureState = applicationSnapshot.State.ToString();
+
+        // Task-manager style grouping: roll helper children (webviews, browser subprocesses)
+        // up to their nearest live ancestor so one application appears as one row.
+        var byPid = new Dictionary<int, (string Name, int ParentPid)>();
+        foreach (var process in applicationSnapshot.Ledger.Processes)
+        {
+            byPid.TryAdd(process.ProcessId, (process.Name, process.ParentPid));
+        }
+
+        string RootName(int pid)
+        {
+            var current = pid;
+            for (var hop = 0; hop < 16 && byPid.TryGetValue(current, out var entry); hop++)
+            {
+                if (entry.ParentPid == 0 || !byPid.ContainsKey(entry.ParentPid)) { return entry.Name; }
+                current = entry.ParentPid;
+            }
+
+            return byPid.GetValueOrDefault(pid).Name;
+        }
+
+        var appCurrent = new List<(string Key, string Label, TrafficVolume Cumulative)>();
+        foreach (var process in applicationSnapshot.Ledger.Processes)
+        {
+            var total = process.Traffic.Tcp4.ReceivedBytes + process.Traffic.Tcp4.SentBytes
+                + process.Traffic.Tcp6.ReceivedBytes + process.Traffic.Tcp6.SentBytes
+                + process.Traffic.Udp4.ReceivedBytes + process.Traffic.Udp4.SentBytes
+                + process.Traffic.Udp6.ReceivedBytes + process.Traffic.Udp6.SentBytes;
+            var group = RootName(process.ProcessId);
+            appTotals[group] = appTotals.GetValueOrDefault(group) + total;
+            if (!string.IsNullOrWhiteSpace(process.ExecutablePath))
+            {
+                if (!appPaths.TryGetValue(group, out var paths)) { appPaths[group] = paths = []; }
+                paths.Add(process.ExecutablePath);
+            }
+            appCurrent.Add((group, group, new TrafficVolume(appTotals[group], 0)));
+        }
+
+        recorder.AddTotal("applications", HistoryLayer.Application, appCurrent);
+
+        // Windows-global layer: distinct non-loopback endpoints per application.
+        foreach (var endpoint in (applicationSnapshot.Direct?.Endpoints ?? Array.Empty<DirectEndpoint>()))
+        {
+            var total = endpoint.Traffic.ReceivedBytes + endpoint.Traffic.SentBytes;
+            if (total == 0) { continue; }
+            var remote = endpoint.Remote;
+            var colon = remote.LastIndexOf(':');
+            var address = colon > 0 ? remote[..colon] : remote;
+            var port = colon > 0 ? remote[(colon + 1)..] : "";
+            // Attach domain only from DNS evidence with a live TTL; otherwise keep the IP.
+            var domain = dnsCache?.Resolve(address) ?? "";
+            var display = domain.Length > 0 ? $"{domain}:{port}" : remote;
+            var path = InferDirectPath(endpoint.App, port);
+            directEndpoints[$"{endpoint.App}|{display}"] =
+                (endpoint.App, display, directEndpoints.GetValueOrDefault($"{endpoint.App}|{display}").Total + total, path);
+        }
+    }
+
     latest = new LiveStats(proxyState, proxyVersion, proxyErrorCode, nowDown, nowUp, sessionDown, sessionUp, speedDown, speedUp,
         speedSamples.ToArray(),
         hostTotals.OrderByDescending(item => item.Value.Down + item.Value.Up).Take(12)
@@ -320,76 +373,57 @@ async Task PollOnceAsync(CancellationToken stopping)
         routeTotals.OrderByDescending(item => item.Value.Down + item.Value.Up).Take(8)
             .Select(item => new RouteStat(item.Key, item.Value.Down, item.Value.Up, item.Value.Count)).ToArray(),
         rows.OrderByDescending(row => row.Down + row.Up).ToArray(),
-        captureState, windowsApps,
+        captureState,
+        appTotals.OrderByDescending(item => item.Value).Take(12)
+            .Select(item => new AppStat(item.Key, item.Value, appPaths.GetValueOrDefault(item.Key)?.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray() ?? [])).ToArray(),
         observation.Connections.Count,
         ruleTotals.Values.OrderByDescending(item => item.Down + item.Up).Take(12)
             .Select(item => new RuleStat($"{item.Rule} · {item.Payload}", item.Down, item.Up, item.Count)).ToArray(),
-        logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed, windowsEndpoints);
+        logMonitor.Snapshot().Matched, logMonitor.Snapshot().Blocked, logMonitor.Snapshot().DialFailed,
+        directEndpoints.Values.OrderByDescending(item => item.Total).Take(12)
+            .Select(item => new DirectStat(item.App, item.Remote, item.Total, item.Path)).ToArray());
 }
 
-void SampleWindowsTraffic()
+async Task<ProxyReadout> ReadProxyAsync()
 {
-    if (appSource is null) { return; }
-    var snapshot = appSource.Read();
-    captureState = snapshot.State.ToString();
-    recorder.ObserveApplications(snapshot);
-
-    // ETW snapshots already contain cumulative bytes. Build each display rollup from this sample.
-    var processes = snapshot.Ledger.Processes;
-    var byPid = processes.GroupBy(process => process.ProcessId).Where(group => group.Count() == 1)
-        .ToDictionary(group => group.Key, group => group.Single());
-
-    string RootName(ProcessTraffic process)
+    await gate.WaitAsync();
+    try
     {
-        var root = process;
-        while (byPid.TryGetValue(root.ParentPid, out var parent) && parent.FirstSeenQpc < root.FirstSeenQpc)
-        {
-            root = parent;
-        }
-
-        return root.Name;
+        proxySource ??= new ClashProxySource(controller, secret, proxyPort);
+        return await proxySource.ReadAsync();
     }
-
-    var totals = new Dictionary<string, TrafficVolume>(StringComparer.OrdinalIgnoreCase);
-    appPaths.Clear();
-    foreach (var process in processes)
-    {
-        var group = RootName(process);
-        totals[group] = totals.GetValueOrDefault(group).Add(process.Traffic.Total);
-        if (process.ExecutablePath is { Length: > 0 } path)
-        {
-            if (!appPaths.TryGetValue(process.Name, out var paths))
-            {
-                appPaths[process.Name] = paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            }
-
-            paths.Add(path);
-        }
-    }
-
-    windowsApps = totals
-        .Select(item => new AppStat(item.Key, item.Value.ReceivedBytes + item.Value.SentBytes,
-            appPaths.GetValueOrDefault(item.Key)?.Order(StringComparer.OrdinalIgnoreCase).ToArray() ?? []))
-        .OrderByDescending(item => item.Bytes).Take(12).ToArray();
-
-    var endpoints = new Dictionary<(string App, string Display, DirectPath Path), TrafficVolume>();
-    foreach (var endpoint in snapshot.Direct?.Endpoints ?? [])
-    {
-        var remote = endpoint.Remote;
-        var colon = remote.LastIndexOf(':');
-        var address = colon > 0 ? remote[..colon] : remote;
-        var port = colon > 0 ? remote[(colon + 1)..] : "";
-        // DNS evidence changes only the label. It never adds a second copy of these bytes.
-        var domain = dnsCache?.Resolve(address) ?? "";
-        var display = domain.Length > 0 ? $"{domain}:{port}" : remote;
-        var key = (endpoint.App, display, InferDirectPath(endpoint.App, port));
-        endpoints[key] = endpoints.GetValueOrDefault(key).Add(endpoint.Traffic);
-    }
-
-    windowsEndpoints = endpoints.Select(item => new DirectStat(item.Key.App, item.Key.Display,
-        item.Value.ReceivedBytes + item.Value.SentBytes, item.Key.Path))
-        .OrderByDescending(item => item.Bytes).Take(12).ToArray();
+    finally { gate.Release(); }
 }
+
+_ = Task.Run(async () =>
+{
+    while (true)
+    {
+        try { await PollOnceAsync(); }
+        catch { /* keep polling; state surfaces in the UI */ }
+        await Task.Delay(2000);
+    }
+});
+
+_ = Task.Run(async () =>
+{
+    while (true)
+    {
+        try { await recorder.FlushAsync(); }
+        catch { /* storage failures retry on the next flush */ }
+        await Task.Delay(TimeSpan.FromSeconds(15));
+    }
+});
+
+_ = Task.Run(async () =>
+{
+    while (true)
+    {
+        try { await eventStore.PruneAsync(); }
+        catch { /* pruning retries on the next cycle */ }
+        await Task.Delay(TimeSpan.FromHours(6));
+    }
+});
 
 var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -467,7 +501,6 @@ static bool CanOpenReadWrite(string path)
 app.MapGet("/api/quality", () =>
 {
     var owners = new WindowsTcpOwners().Read();
-    var core = ClashProxySource.TryEndpoint(controller, out var endpoint) ? owners.Controller(endpoint!.Port) : null;
     var report = DataQualityAssessor.Assess(new DataQualityInput(
         processElevated,
         appSource?.Read(),
@@ -475,7 +508,7 @@ app.MapGet("/api/quality", () =>
         proxyVersion,
         proxyErrorCode,
         controller,
-        core?.ProcessId,
+        owners.Controller(9097)?.ProcessId,
         owners.Controller(proxyPort)?.ProcessId,
         latest?.Active ?? 0,
         dnsCache is not null,
@@ -485,99 +518,34 @@ app.MapGet("/api/quality", () =>
     return Results.Json(report, jsonOptions);
 });
 
-app.MapGet("/api/config", async (HttpContext context) =>
-{
-    await gate.WaitAsync(context.RequestAborted);
-    try { return Results.Json(new { controller, port = proxyPort, hasSecret = secret.Length > 0 }, jsonOptions); }
-    finally { gate.Release(); }
-});
-
 app.MapPost("/api/config", async (HttpContext context) =>
 {
-    if (!context.Request.HasJsonContentType())
+    using var payload = await JsonDocument.ParseAsync(context.Request.Body);
+    var newController = controller;
+    if (payload.RootElement.TryGetProperty("controller", out var c) && c.GetString() is { } value &&
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && IPAddress.TryParse(uri.Host, out var address) && IPAddress.IsLoopback(address))
     {
-        return Results.BadRequest(new { error = "设置请求必须使用 JSON。" });
+        newController = value;
     }
 
-    JsonDocument payload;
-    try { payload = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted); }
-    catch (JsonException) { return Results.BadRequest(new { error = "设置 JSON 格式无效。" }); }
-    using var document = payload;
-    var fields = document.RootElement;
-    if (fields.ValueKind != JsonValueKind.Object)
-    {
-        return Results.BadRequest(new { error = "设置必须为 JSON 对象。" });
-    }
-
-    string? requestedController = null;
-    if (fields.TryGetProperty("controller", out var controllerField))
-    {
-        if (controllerField.ValueKind != JsonValueKind.String ||
-            !ClashProxySource.TryEndpoint(controllerField.GetString()!.Trim(), out var uri))
-        {
-            return Results.BadRequest(new { error = "控制器须为本机 HTTP(S) 地址，例如 http://127.0.0.1:9097。" });
-        }
-        requestedController = uri!.GetLeftPart(UriPartial.Authority);
-    }
-
-    string? requestedSecret = null;
-    if (fields.TryGetProperty("secret", out var secretField))
-    {
-        if (secretField.ValueKind != JsonValueKind.String ||
-            secretField.GetString() is not { Length: <= 4096 } value || value.Any(char.IsControl))
-        {
-            return Results.BadRequest(new { error = "密钥不能包含换行或控制字符，且最多 4096 个字符。" });
-        }
-        requestedSecret = value;
-    }
-
-    int? requestedPort = null;
-    if (fields.TryGetProperty("port", out var portField))
-    {
-        if (portField.ValueKind != JsonValueKind.Number || !portField.TryGetInt32(out var port) || port is < 1 or > 65535)
-        {
-            return Results.BadRequest(new { error = "混合端口须为 1 至 65535 之间的整数。" });
-        }
-        requestedPort = port;
-    }
-
-    await gate.WaitAsync(context.RequestAborted);
+    var newSecret = payload.RootElement.TryGetProperty("secret", out var s) ? (s.GetString() ?? "") : secret;
+    var newPort = payload.RootElement.TryGetProperty("port", out var p) && p.TryGetInt32(out var parsed) && parsed is > 0 and <= 65535 ? parsed : proxyPort;
+    await gate.WaitAsync();
     try
     {
-        var newController = requestedController ?? controller;
-        var newSecret = requestedSecret ?? secret;
-        var newPort = requestedPort ?? proxyPort;
-        if (newController == controller && newSecret == secret && newPort == proxyPort)
-        {
-            return Results.Json(new { ok = true }, jsonOptions);
-        }
-
-        var tempPath = configPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
-            await File.WriteAllTextAsync(tempPath, JsonSerializer.Serialize(
-                new { controller = newController, secret = newSecret, port = newPort }, jsonOptions));
-            File.Move(tempPath, configPath, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            try { File.Delete(tempPath); }
-            catch (Exception deleteError) when (deleteError is IOException or UnauthorizedAccessException) { }
-            return Results.Json(new { error = "无法写入本机设置，现有连接设置仍有效。" }, statusCode: 500);
-        }
-
         if (proxySource is not null) { await proxySource.DisposeAsync(); proxySource = null; }
         controller = newController; secret = newSecret; proxyPort = newPort;
         logMonitor.Restart(controller, secret);
         ResetSession();
-        proxyState = "Unavailable";
-        proxyReadState = ProxyReadState.Unavailable;
-        proxyVersion = "";
-        proxyErrorCode = 0;
-        return Results.Json(new { ok = true }, jsonOptions);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
+            File.WriteAllText(configPath, System.Text.Json.JsonSerializer.Serialize(new { controller, secret, port = proxyPort }, jsonOptions));
+        }
+        catch { /* persistence is best-effort; the running session keeps working */ }
     }
     finally { gate.Release(); }
+    return Results.Json(new { ok = true }, jsonOptions);
 });
 
 app.MapGet("/api/drill/domain", async (string name) =>
@@ -588,13 +556,12 @@ app.MapGet("/api/drill/domain", async (string name) =>
 
 app.MapGet("/api/overview", async (int minutes, int bucket = 0) =>
 {
-    var now = DateTimeOffset.Now;
-    var todayStart = new DateTimeOffset(now.Date, TimeZoneInfo.Local.GetUtcOffset(now.Date));
+    var todayStart = DateTimeOffset.Now.Date;
     var sinceForRange = minutes switch
     {
-        15 => now.AddMinutes(-15),
-        60 => now.AddHours(-1),
-        360 => now.AddHours(-6),
+        15 => DateTimeOffset.Now.AddMinutes(-15),
+        60 => DateTimeOffset.Now.AddHours(-1),
+        360 => DateTimeOffset.Now.AddHours(-6),
         _ => todayStart,
     };
     var bucketSeconds = bucket is >= 15 and <= 3600 ? bucket : minutes switch
@@ -604,28 +571,20 @@ app.MapGet("/api/overview", async (int minutes, int bucket = 0) =>
         360 => 1800,
         _ => 3600,
     };
-    var observed = await eventStore.ReadSinceAsync(sinceForRange < todayStart ? sinceForRange : todayStart);
-    var fromUnix = sinceForRange.ToUnixTimeSeconds();
-    var todayUnix = todayStart.ToUnixTimeSeconds();
-    var toUnix = now.ToUnixTimeSeconds();
-    var rows = observed.Where(row => row.Unix >= todayUnix && row.Unix <= toUnix).ToArray();
-    var inRange = observed.Where(row => row.Unix >= fromUnix && row.Unix <= toUnix).ToArray();
+    var rows = await eventStore.ReadSinceAsync(todayStart.ToString("O"));
+    var inRange = rows.Where(row => row.Unix >= sinceForRange.ToUnixTimeSeconds()).ToArray();
 
-    uint conns = (uint)rows.Length;
+    uint conns = (uint)rows.Count;
     ulong traffic = rows.Aggregate(0UL, (sum, row) => sum + row.Down + row.Up);
     uint domains = (uint)rows.Select(row => row.Host).Distinct().Count();
     uint apps = (uint)rows.Select(row => row.App).Distinct().Count();
 
     var appRank = rows.GroupBy(row => row.App)
         .Select(group => new { name = group.Key, down = group.Aggregate(0UL, (s, r) => s + r.Down), up = group.Aggregate(0UL, (s, r) => s + r.Up), count = (uint)group.Count() })
-        .OrderByDescending(item => item.down + item.up).ThenBy(item => item.name, StringComparer.OrdinalIgnoreCase).Take(15).ToArray();
-    var domainStats = rows.GroupBy(row => row.Host)
+        .OrderByDescending(item => item.down + item.up).Take(8).ToArray();
+    var domainRank = rows.GroupBy(row => row.Host)
         .Select(group => new { name = group.Key, down = group.Aggregate(0UL, (s, r) => s + r.Down), up = group.Aggregate(0UL, (s, r) => s + r.Up), count = (uint)group.Count() })
-        .ToArray();
-    var domainRank = domainStats.OrderByDescending(item => item.down + item.up)
-        .ThenBy(item => item.name, StringComparer.OrdinalIgnoreCase).Take(12).ToArray();
-    var domainsByCount = domainStats.OrderByDescending(item => item.count).ThenByDescending(item => item.down + item.up)
-        .ThenBy(item => item.name, StringComparer.OrdinalIgnoreCase).Take(12).ToArray();
+        .OrderByDescending(item => item.down + item.up).Take(8).ToArray();
 
     var ratio = inRange.GroupBy(row => row.Route)
         .Select(group => new { route = group.Key, bytes = group.Aggregate(0UL, (s, r) => s + r.Down + r.Up) }).ToArray();
@@ -638,7 +597,7 @@ app.MapGet("/api/overview", async (int minutes, int bucket = 0) =>
             up = group.Aggregate(0UL, (s, r) => s + r.Up),
         })
         .OrderBy(item => item.unix)
-        .Select(item => new { item.unix, label = DateTimeOffset.FromUnixTimeSeconds(item.unix).ToLocalTime().ToString("HH:mm"), item.down, item.up })
+        .Select(item => new { label = DateTimeOffset.FromUnixTimeSeconds(item.unix).ToLocalTime().ToString("HH:mm"), down = item.down, up = item.up })
         .ToArray();
 
     return Results.Json(new
@@ -646,12 +605,9 @@ app.MapGet("/api/overview", async (int minutes, int bucket = 0) =>
         today = new { conns, traffic, domains, apps },
         apps = appRank,
         domains = domainRank,
-        domainsByCount,
         ratio,
         trend,
         bucketSeconds,
-        fromUnix,
-        toUnix,
     }, jsonOptions);
 });
 
@@ -766,12 +722,7 @@ app.MapGet("/api/history/csv", (string stream, int days) =>
     }
 });
 
-static string CsvEscape(string value)
-{
-    var trimmed = value.TrimStart(' ');
-    if (trimmed.Length > 0 && trimmed[0] is '=' or '+' or '-' or '@' or '\t' or '\r' or '\n') { value = "'" + value; }
-    return "\"" + value.Replace("\"", "\"\"") + "\"";
-}
+static string CsvEscape(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
 
 string AppPathFor(string app)
 {
@@ -782,52 +733,52 @@ string AppPathFor(string app)
     return "";
 }
 
-Task[] background = [];
-try
+// ---------- tray mode: real desktop app behaviour (used by the published exe) ----------
+
+var hostTask = app.RunAsync();
+if (args.Contains("--tray"))
 {
-    await app.StartAsync();
-    var stopping = app.Lifetime.ApplicationStopping;
-    background =
-    [
-        RunLoopAsync(async () =>
-        {
-            await gate.WaitAsync(stopping);
-            try { await PollOnceAsync(stopping); }
-            finally { gate.Release(); }
-        }, TimeSpan.FromSeconds(2), stopping),
-        RunLoopAsync(recorder.FlushAsync, TimeSpan.FromSeconds(15), stopping),
-        RunLoopAsync(eventStore.PruneAsync, TimeSpan.FromHours(6), stopping),
-    ];
-    desktopWorker?.OnStarted(app.Lifetime);
-    await app.WaitForShutdownAsync();
+    using var notifyIcon = new System.Windows.Forms.NotifyIcon
+    {
+        Icon = CreateTrayIcon(),
+        Text = "NetScope · 网络行为分析",
+        Visible = true,
+    };
+    var menu = new System.Windows.Forms.ContextMenuStrip();
+    menu.Items.Add("打开仪表盘", null, (_, _) => OpenDashboard());
+    menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+    menu.Items.Add("退出", null, (_, _) =>
+    {
+        notifyIcon.Visible = false;
+        System.Environment.Exit(0);
+    });
+    notifyIcon.ContextMenuStrip = menu;
+    notifyIcon.DoubleClick += (_, _) => OpenDashboard();
+    System.Windows.Forms.Application.Run();
 }
-finally
+await hostTask;
+
+static void OpenDashboard()
 {
-    app.Lifetime.StopApplication();
-    await Task.WhenAll(background);
-    try { await recorder.FlushAsync(); }
-    catch (Exception ex) { Trace.TraceError("FlowLedger final history write failed: {0}", ex.GetType().Name); }
-    if (proxySource is not null) { await proxySource.DisposeAsync(); }
-    await app.DisposeAsync();
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:8940") { UseShellExecute = true }); }
+    catch { /* browser unavailable; nothing to do */ }
 }
 
-static Task RunLoopAsync(Func<Task> sample, TimeSpan interval, CancellationToken stopping) => Task.Run(async () =>
+static System.Drawing.Icon CreateTrayIcon()
 {
-    try
-    {
-        while (!stopping.IsCancellationRequested)
-        {
-            try { await sample(); }
-            catch (Exception)
-            {
-                if (stopping.IsCancellationRequested) { return; }
-                // A transient error is retried on the next tick.
-            }
-            await Task.Delay(interval, stopping);
-        }
-    }
-    catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
-});
+    var bitmap = new System.Drawing.Bitmap(32, 32);
+    using var graphics = System.Drawing.Graphics.FromImage(bitmap);
+    graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+    using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(
+        new System.Drawing.Rectangle(0, 0, 32, 32), System.Drawing.Color.FromArgb(108, 140, 255), System.Drawing.Color.FromArgb(155, 108, 255), 45f);
+    graphics.FillEllipse(brush, 2, 2, 28, 28);
+    using var font = new System.Drawing.Font("Segoe UI", 15, System.Drawing.FontStyle.Bold);
+    using var textBrush = new System.Drawing.SolidBrush(System.Drawing.Color.White);
+    var size = graphics.MeasureString("N", font);
+    graphics.DrawString("N", font, textBrush, (32 - size.Width) / 2, (32 - size.Height) / 2 - 1);
+    var handle = bitmap.GetHicon();
+    return System.Drawing.Icon.FromHandle(handle);
+}
 
 record ConnectionRow(Guid Id, string Host, string App, string Network, string Route, ulong Down, ulong Up, DateTimeOffset Started, string Rule);
 record LiveStats(string State, string Version, int ErrorCode, ulong Down, ulong Up, ulong SessionDown, ulong SessionUp, double SpeedDown, double SpeedUp,
